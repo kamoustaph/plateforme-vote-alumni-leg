@@ -1,0 +1,49 @@
+# Caddy obtient et renouvelle automatiquement le certificat HTTPS (Let's Encrypt)
+# pour SITE_ADDRESS (ex. vote.alumni-leg.sn). En local : SITE_ADDRESS=http://localhost
+{
+	email {$ACME_EMAIL:admin@example.org}
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+{$SITE_ADDRESS:localhost} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	# L'actuator n'est jamais exposé publiquement
+	respond /actuator* 404
+
+	handle /api/* {
+		reverse_proxy backend:8080 {
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	handle {
+		root * /srv
+		# Fichiers à empreinte (hash) : cache long ; index.html : jamais en cache
+		@hashed path_regexp \.[A-Za-z0-9_-]{8,}\.(js|css)$
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@static path /logo.jpg /favicon.ico /icon-*.png
+		header @static Cache-Control "public, max-age=86400"
+		@html path / /index.html
+		header @html Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

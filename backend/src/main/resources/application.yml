@@ -1,0 +1,95 @@
+server:
+  port: 8080
+  # Derrière Caddy (reverse proxy HTTPS) : utiliser X-Forwarded-For / X-Forwarded-Proto
+  forward-headers-strategy: native
+  compression:
+    enabled: true
+    mime-types: application/json,text/csv
+  error:
+    include-message: never
+    include-stacktrace: never
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+
+spring:
+  application:
+    name: vote-backend
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/vote}
+    username: ${DB_USER:vote}
+    password: ${DB_PASSWORD:vote}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:15}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:true}
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
+  jackson:
+    default-property-inclusion: always
+
+management:
+  health:
+    # Une panne du serveur e-mail ne doit pas rendre la plateforme « indisponible »
+    mail:
+      enabled: false
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+vote:
+  timezone: ${VOTE_TIMEZONE:Africa/Dakar}
+  security:
+    jwt-secret: ${JWT_SECRET:}
+    admin-token-ttl: ${ADMIN_TOKEN_TTL:PT4H}
+    voter-token-ttl: ${VOTER_TOKEN_TTL:PT30M}
+  otp:
+    # Canaux d'envoi du code, par ordre de préférence : email, whatsapp, log (essais uniquement)
+    channels: ${OTP_CHANNELS:email}
+    validity: PT10M
+    max-attempts: 5
+    resend-delay: PT60S
+    max-per-hour: 5
+    length: 6
+  bootstrap:
+    admin-username: ${ADMIN_BOOTSTRAP_USERNAME:}
+    admin-password: ${ADMIN_BOOTSTRAP_PASSWORD:}
+    admin-full-name: ${ADMIN_BOOTSTRAP_FULLNAME:}
+  mail:
+    from: ${MAIL_FROM:no-reply@example.org}
+    from-name: ${MAIL_FROM_NAME:Comité électoral - Réseau des Alumni du LEG}
+  whatsapp:
+    phone-number-id: ${WHATSAPP_PHONE_NUMBER_ID:}
+    access-token: ${WHATSAPP_ACCESS_TOKEN:}
+    template-name: ${WHATSAPP_TEMPLATE_NAME:}
+    template-language: ${WHATSAPP_TEMPLATE_LANGUAGE:fr}
+
+logging:
+  level:
+    root: INFO
+    org.hibernate.SQL: WARN

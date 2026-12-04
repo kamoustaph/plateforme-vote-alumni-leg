@@ -1,0 +1,8 @@
+# Construction locale des images depuis les sources (essai local, CI).
+services:
+  backend:
+    build: ../backend
+  web:
+    build: ../frontend
+  backup:
+    build: ./backup

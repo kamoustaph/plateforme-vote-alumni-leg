@@ -1,0 +1,19 @@
+spring:
+  datasource:
+    url: ${TEST_DB_URL:jdbc:postgresql://localhost:5432/vote_test}
+    username: ${TEST_DB_USER:vote}
+    password: ${TEST_DB_PASSWORD:vote}
+  flyway:
+    clean-disabled: false
+
+vote:
+  scheduler-delay: PT1H
+  scheduler-initial-delay: PT1H
+  security:
+    jwt-secret: test-secret-test-secret-test-secret-0123456789
+  otp:
+    channels: test
+  bootstrap:
+    admin-username: admin
+    admin-password: MotDePasse2026
+    admin-full-name: Administrateur Test

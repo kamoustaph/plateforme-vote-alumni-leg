@@ -1,0 +1,35 @@
+#!/bin/bash
+# Mise à jour de la plateforme sur le VPS (appelé par GitHub Actions, ou à la main) :
+#   echo "<jeton-ghcr>" | ./deployer.sh v1.0.0 <utilisateur-github>
+# Sans jeton (images publiques) :  ./deployer.sh v1.0.0
+set -euo pipefail
+cd /opt/vote
+TAG="${1:-latest}"
+GHCR_USER="${2:-}"
+[ -f .env ] || { echo "/opt/vote/.env absent : lancer d'abord installer-vps.sh" >&2; exit 1; }
+
+# Version à déployer
+if grep -q '^TAG=' .env; then sed -i "s/^TAG=.*/TAG=$TAG/" .env; else echo "TAG=$TAG" >> .env; fi
+
+TOKEN=""
+if [ ! -t 0 ]; then TOKEN=$(cat || true); fi
+if [ -n "$TOKEN" ] && [ -n "$GHCR_USER" ]; then
+  echo "$TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin >/dev/null
+fi
+
+docker compose pull
+docker compose up -d --remove-orphans
+if [ -n "$TOKEN" ]; then docker logout ghcr.io >/dev/null || true; fi
+docker image prune -f >/dev/null
+
+for _ in $(seq 1 60); do
+  if docker compose ps backend --format '{{.Health}}' | grep -q '^healthy$'; then
+    echo "Déploiement $TAG : OK"
+    docker compose ps
+    exit 0
+  fi
+  sleep 5
+done
+echo "Le backend n'est pas devenu disponible" >&2
+docker compose logs --tail 100 backend >&2
+exit 1
