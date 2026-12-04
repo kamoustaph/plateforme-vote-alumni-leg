@@ -5,6 +5,7 @@ import { Api } from '../core/api.service';
 import { errorMessage } from '../core/errors';
 import { ElectionInfo } from '../core/models';
 import { formatDate, formatTime } from '../core/time';
+import { RegistrationMemory } from '../core/registration-memory';
 import { VoterSession } from '../core/voter-session.service';
 import { BrandHeader } from '../shared/brand-header';
 import { Countdown } from '../shared/countdown';
@@ -49,7 +50,27 @@ import { Countdown } from '../shared/countdown';
         </section>
 
         <div class="hero-actions">
-          @if (i.status === 'OUVERT') {
+          @if (registered(); as r) {
+            <div class="alert success" role="status" style="margin:0">
+              ✓ <strong>{{ r.firstName }}, vous êtes inscrit(e).</strong>
+              @if (i.status === 'OUVERT') { Le vote est ouvert : cliquez sur « Voter ». }
+              @else if (i.status !== 'CLOS') { Revenez à l'ouverture et cliquez sur « Voter ». }
+            </div>
+          }
+          @if (registered() && i.status !== 'CLOS') {
+            @if (i.status === 'OUVERT') {
+              @if (session.isLoggedIn()) {
+                <a class="btn block pulse" routerLink="/bulletin/1">Reprendre mon vote</a>
+              } @else {
+                <a class="btn block pulse" routerLink="/connexion" [queryParams]="{ id: registered()!.email }">Voter</a>
+              }
+            } @else {
+              <button class="btn block" type="button" disabled>Voter — disponible à l'ouverture</button>
+            }
+            <p class="center small muted" style="margin:0">
+              Pas vous ? <button class="btn link small" type="button" (click)="memory.forget()">Inscrire une autre personne</button>
+            </p>
+          } @else if (i.status === 'OUVERT') {
             @if (session.isLoggedIn()) {
               <a class="btn block pulse" routerLink="/bulletin/1">Reprendre mon vote</a>
             } @else {
@@ -100,6 +121,8 @@ import { Countdown } from '../shared/countdown';
 export class HomePage implements OnInit {
   private readonly api = inject(Api);
   readonly session = inject(VoterSession);
+  readonly memory = inject(RegistrationMemory);
+  readonly registered = this.memory.current;
   readonly info = signal<ElectionInfo | null>(null);
   readonly error = signal<string | null>(null);
   readonly date = formatDate;

@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { Api } from '../core/api.service';
 import { errorCode, errorMessage } from '../core/errors';
+import { RegistrationMemory } from '../core/registration-memory';
 import { VoterSession } from '../core/voter-session.service';
 import { BrandHeader } from '../shared/brand-header';
 
@@ -73,6 +74,7 @@ export class LoginPage implements OnInit, OnDestroy {
   private readonly api = inject(Api);
   private readonly session = inject(VoterSession);
   private readonly router = inject(Router);
+  private readonly memory = inject(RegistrationMemory);
 
   readonly expire = input<string | undefined>();
   /** Contact prérempli (ex. après « déjà inscrit(e) » sur la page d'inscription). */
@@ -97,7 +99,7 @@ export class LoginPage implements OnInit, OnDestroy {
     this.methods().includes('email') ? 'prenom.nom@exemple.com' : '+221 77 123 45 67');
 
   ngOnInit(): void {
-    if (this.id()) this.identifier = this.id()!;
+    this.identifier = this.id() ?? this.memory.current()?.email ?? '';
     this.api.election().subscribe({
       next: i => {
         this.methods.set(i.loginMethods);

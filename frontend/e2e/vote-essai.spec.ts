@@ -66,7 +66,6 @@ async function register(page: Page, first: string, last: string, phone: string, 
   await expect(page.getByText('Un code de confirmation vient d\'être envoyé')).toBeVisible();
   await page.getByLabel('Code de confirmation').fill(await nextCode(before));
   await page.getByRole('button', { name: 'Confirmer mon inscription' }).click();
-  await expect(page.getByRole('heading', { name: /Inscription confirmée/ })).toBeVisible();
 }
 
 async function voteAll(page: Page, pick: (i: number) => 'Pour' | 'Contre' | 'first'): Promise<void> {
@@ -121,6 +120,10 @@ test('2. Inscription avant l\'ouverture : confirmée, bouton « Voter » disponi
   await page.screenshot({ path: join(SHOTS, '09-inscription-formulaire.png'), fullPage: true });
 
   await register(page, 'Awa', 'ESSAI', '77 100 00 01', 'awa.essai@exemple.sn');
+  // Retour à l'accueil : plus de « S'inscrire », seulement « Voter » (actif à l'ouverture)
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByText('Awa, vous êtes inscrit(e).')).toBeVisible();
+  await expect(page.getByRole('link', { name: /S'inscrire/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Voter — disponible à l\'ouverture' })).toBeDisabled();
   await page.screenshot({ path: join(SHOTS, '10-inscription-confirmee.png'), fullPage: true });
 
@@ -137,6 +140,7 @@ test('2. Inscription avant l\'ouverture : confirmée, bouton « Voter » disponi
 
 test('3. Deuxième inscrit (diaspora) ; base des inscrits côté administrateurs ; programmation', async ({ page }) => {
   await register(page, 'Moussa', 'ESSAI', '+33 6 10 00 00 02', 'moussa.essai@exemple.fr');
+  await expect(page.getByText('Moussa, vous êtes inscrit(e).')).toBeVisible();
 
   await admin.getByRole('link', { name: 'Inscrits' }).click();
   await admin.reload();
@@ -199,6 +203,7 @@ test('6. Inscription pendant le vote : redirection directe vers les bulletins', 
   await page.goto('/');
   await page.getByRole('link', { name: 'Pas encore inscrit(e) ? S\'inscrire' }).click();
   await register(page, 'Khady', 'ESSAI', '76 100 00 03', 'khady.essai@exemple.sn');
+  await expect(page.getByRole('heading', { name: /Inscription confirmée/ })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Voter maintenant' })).toBeVisible();
   await page.screenshot({ path: join(SHOTS, '14-inscription-pendant-le-vote.png'), fullPage: true });
   await expect(page.getByText('Bulletin 1 sur 13')).toBeVisible({ timeout: 10_000 }); // redirection automatique

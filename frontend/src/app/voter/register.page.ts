@@ -6,9 +6,11 @@ import { Api } from '../core/api.service';
 import { errorCode, errorMessage } from '../core/errors';
 import { ElectionInfo } from '../core/models';
 import { formatDate, formatTime } from '../core/time';
+import { RegistrationMemory } from '../core/registration-memory';
 import { VoterSession } from '../core/voter-session.service';
 import { BrandHeader } from '../shared/brand-header';
 import { Countdown } from '../shared/countdown';
+import { ToastService } from '../shared/toast.service';
 
 type Step = 'form' | 'code' | 'done';
 
@@ -135,6 +137,8 @@ export class RegisterPage implements OnInit, OnDestroy {
   private readonly api = inject(Api);
   private readonly session = inject(VoterSession);
   private readonly router = inject(Router);
+  private readonly memory = inject(RegistrationMemory);
+  private readonly toast = inject(ToastService);
 
   readonly step = signal<Step>('form');
   readonly busy = signal(false);
@@ -207,10 +211,18 @@ export class RegisterPage implements OnInit, OnDestroy {
           this.router.navigate(['/confirmation'], { queryParams: { deja: 1 } });
           return;
         }
+        this.memory.remember(r.firstName, this.registeredEmail);
         this.open.set(r.electionOpen && !!r.token);
-        if (r.token) this.session.login(r.token, r.firstName);
-        this.step.set('done');
-        if (this.open()) this.startRedirect();
+        if (r.token) {
+          // Vote ouvert : directement vers les bulletins
+          this.session.login(r.token, r.firstName);
+          this.step.set('done');
+          this.startRedirect();
+          return;
+        }
+        // Vote pas encore ouvert : retour à l'accueil, qui ne montre plus que le bouton « Voter »
+        this.toast.success(`Inscription confirmée, ${r.firstName} ! Revenez à l'ouverture et cliquez sur « Voter ».`);
+        this.router.navigate(['/'], { replaceUrl: true });
       },
       error: e => {
         this.busy.set(false);
