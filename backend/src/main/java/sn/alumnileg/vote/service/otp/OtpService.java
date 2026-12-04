@@ -115,7 +115,14 @@ public class OtpService {
         try {
             sender.send(v, code, props.otp().validity());
         } catch (Exception e) {
-            log.error("Échec d'envoi du code (canal {}) : {}", sender.channel(), e.getMessage());
+            // Cause détaillée (ex. « 535 Authentication failed », « Unauthorized IP »), sans le code ni l'électeur
+            Throwable root = e;
+            StringBuilder causes = new StringBuilder(String.valueOf(e.getMessage()));
+            while (root.getCause() != null && root.getCause() != root) {
+                root = root.getCause();
+                causes.append(" <- ").append(root.getClass().getSimpleName()).append(": ").append(root.getMessage());
+            }
+            log.error("Échec d'envoi du code (canal {}) : {}", sender.channel(), causes);
             throw new ApiException(HttpStatus.BAD_GATEWAY, "SEND_FAILED",
                     "L'envoi du code a échoué. Réessayez dans quelques instants.");
         }
