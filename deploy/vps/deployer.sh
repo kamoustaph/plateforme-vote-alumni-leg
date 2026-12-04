@@ -17,7 +17,13 @@ if [ -n "$TOKEN" ] && [ -n "$GHCR_USER" ]; then
   echo "$TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin >/dev/null
 fi
 
-docker compose pull
+# Téléchargement des images, avec nouvelles tentatives (coupures réseau ponctuelles, IPv6…)
+for essai in 1 2 3 4 5; do
+  if docker compose pull; then break; fi
+  if [ "$essai" -eq 5 ]; then echo "Échec du téléchargement des images" >&2; exit 1; fi
+  echo "Téléchargement interrompu, nouvel essai dans $((essai * 10)) s…" >&2
+  sleep $((essai * 10))
+done
 docker compose up -d --remove-orphans
 if [ -n "$TOKEN" ]; then docker logout ghcr.io >/dev/null || true; fi
 docker image prune -f >/dev/null
