@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
 
 /**
  * Compte à rebours jusqu'à une date (ouverture du vote), calé sur l'heure du serveur
@@ -23,7 +23,11 @@ export class Countdown {
   /** Heure du serveur au moment du chargement (ISO). */
   readonly serverTime = input<string | null>(null);
 
+  /** Émis une fois quand l'heure cible est atteinte (ex. ouverture du vote). */
+  readonly reached = output<void>();
+
   private readonly now = signal(Date.now());
+  private fired = false;
   private readonly loadedAt = Date.now();
 
   readonly remaining = computed(() => {
@@ -49,5 +53,12 @@ export class Countdown {
   constructor() {
     const timer = setInterval(() => this.now.set(Date.now()), 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
+    effect(() => {
+      if (this.remaining() === 0 && !this.fired) {
+        this.fired = true;
+        // Petite marge pour que le serveur ait bien basculé à « Vote ouvert »
+        setTimeout(() => this.reached.emit(), 2000);
+      }
+    });
   }
 }

@@ -41,7 +41,7 @@ import { Countdown } from '../shared/countdown';
             <p class="center small muted" style="margin-bottom:0">Heures de Dakar (GMT)</p>
             @if (i.status === 'PROGRAMME') {
               <p class="center small" style="margin:.75rem 0 0"><strong>Ouverture du vote dans</strong></p>
-              <app-countdown [target]="i.openingAt" [serverTime]="i.serverTime" />
+              <app-countdown [target]="i.openingAt" [serverTime]="i.serverTime" (reached)="load()" />
             }
           } @else {
             <p class="center" style="margin-bottom:0">Les dates et heures du scrutin seront communiquées par le Comité électoral.</p>
@@ -106,6 +106,11 @@ export class HomePage implements OnInit {
   readonly time = formatTime;
 
   ngOnInit(): void {
+    this.load();
+  }
+
+  /** (Re)charge l'état du scrutin ; appelé aussi à la fin du compte à rebours pour activer « Voter ». */
+  load(): void {
     this.api.election().subscribe({
       next: i => this.info.set(i),
       error: e => this.error.set(errorMessage(e)),

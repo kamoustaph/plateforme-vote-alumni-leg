@@ -113,11 +113,15 @@ type Step = 'form' | 'code' | 'done';
               <p>Vous êtes bien inscrit(e) sur la liste des électeurs.</p>
               @if (info()?.openingAt; as o) {
                 <p style="margin-bottom:.25rem">Le vote ouvrira le <strong>{{ date(o) }} à {{ time(o) }}</strong> (heure de Dakar).</p>
-                <app-countdown [target]="o" [serverTime]="info()!.serverTime" />
+                <app-countdown [target]="o" [serverTime]="info()!.serverTime" (reached)="openNow()" />
               } @else {
                 <p>Les dates du vote seront communiquées par le Comité électoral.</p>
               }
-              <button class="btn block" type="button" disabled>Voter — disponible à l'ouverture</button>
+              @if (info()?.status === 'OUVERT') {
+                <a class="btn block pulse" routerLink="/connexion" [queryParams]="{ id: registeredEmail }">Voter</a>
+              } @else {
+                <button class="btn block" type="button" disabled>Voter — disponible à l'ouverture</button>
+              }
               <p class="small muted mt" style="margin-bottom:0">À l'ouverture, revenez sur cette plateforme et cliquez sur « Voter ».</p>
             }
           </section>
@@ -147,7 +151,7 @@ export class RegisterPage implements OnInit, OnDestroy {
   form = { firstName: '', lastName: '', whatsapp: '', email: '' };
   member = false;
   code = '';
-  private registeredEmail = '';
+  registeredEmail = '';
   private timer?: ReturnType<typeof setInterval>;
   private redirectTimer?: ReturnType<typeof setInterval>;
 
@@ -158,6 +162,11 @@ export class RegisterPage implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     clearInterval(this.timer);
     clearInterval(this.redirectTimer);
+  }
+
+  /** Fin du compte à rebours : le bouton « Voter » s'active sans recharger la page. */
+  openNow(): void {
+    this.api.election().subscribe({ next: i => this.info.set(i) });
   }
 
   valid(): boolean {
