@@ -11,7 +11,12 @@ export interface ElectionInfo {
   serverTime: string;
   timezone: string;
   loginMethods: string[];
+  /** Les inscriptions en ligne sont ouvertes. */
+  registrationOpen: boolean;
 }
+
+export interface RegistrationInput { firstName: string; lastName: string; whatsapp: string; email: string; }
+export interface RegistrationResult { message: string; channel: string; email: string; }
 
 export interface BallotCandidate {
   id: number;
@@ -36,7 +41,13 @@ export interface Choice {
 }
 
 export interface OtpRequestResult { message: string; channel: string; }
-export interface OtpVerifyResult { token: string | null; alreadyVoted: boolean; firstName: string; }
+export interface OtpVerifyResult {
+  token: string | null;
+  alreadyVoted: boolean;
+  firstName: string;
+  registrationConfirmed: boolean;
+  electionOpen: boolean;
+}
 
 export interface ApiError { code: string; message: string; }
 
@@ -44,7 +55,8 @@ export interface ApiError { code: string; message: string; }
 
 export interface LoginResult { token: string; username: string; fullName: string; }
 
-export interface Participation { registered: number; voted: number; rate: number; }
+/** registered : inscrits confirmés ; pending : inscriptions non confirmées par le code. */
+export interface Participation { registered: number; voted: number; rate: number; pending: number; }
 
 export interface Dashboard {
   title: string;
@@ -57,6 +69,7 @@ export interface Dashboard {
   participation: Participation;
   problems: string[];
   warnings: string[];
+  registrationOpen: boolean;
 }
 
 export interface CandidateView {
@@ -83,16 +96,14 @@ export interface VoterView {
   whatsapp: string | null;
   email: string | null;
   hasVoted: boolean;
+  confirmed: boolean;
+  registeredAt: string;
 }
+
+export type VoterStatusFilter = 'TOUS' | 'CONFIRMES' | 'EN_ATTENTE' | 'VOTANTS' | 'NON_VOTANTS';
+export type VoterSort = 'RECENTS' | 'NOM';
 
 export interface Page<T> { items: T[]; total: number; page: number; size: number; }
-
-export interface ImportReport {
-  success: boolean;
-  imported: number;
-  totalAfter: number;
-  errors: { line: number; message: string }[];
-}
 
 export interface CandidateResult {
   candidateId: number;

@@ -7,17 +7,21 @@ import { ElectionInfo } from '../core/models';
 import { formatDate, formatTime } from '../core/time';
 import { VoterSession } from '../core/voter-session.service';
 import { BrandHeader } from '../shared/brand-header';
+import { Countdown } from '../shared/countdown';
 
-/** Page d'accueil : logo du Réseau, consignes de vote, date et heures d'ouverture et de clôture. */
+/**
+ * Page d'accueil : logo du Réseau, dates du scrutin, boutons « S'inscrire » et « Voter ».
+ * L'inscription en ligne est obligatoire avant de voter.
+ */
 @Component({
   selector: 'app-home',
-  imports: [RouterLink, BrandHeader],
+  imports: [RouterLink, BrandHeader, Countdown],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-brand-header />
     <main class="container">
       <div class="center">
-        <img src="logo.jpg" alt="Logo du Réseau des Alumni du LEG" width="120" height="120" style="border-radius:50%;margin-top:1rem">
+        <img src="logo.jpg" alt="Logo du Réseau des Alumni du LEG" width="120" height="120" style="border-radius:50%;margin-top:1rem" class="anim-up">
         <p class="pole">Pôle candidatures</p>
         <h1>{{ info()?.title ?? 'Élection des membres du Bureau central' }}</h1>
         <hr class="title-rule">
@@ -34,33 +38,52 @@ import { BrandHeader } from '../shared/brand-header';
           @if (i.openingAt && i.closingAt) {
             <p class="center" style="margin-bottom:.25rem"><strong>Ouverture :</strong> {{ date(i.openingAt) }} à {{ time(i.openingAt) }}</p>
             <p class="center" style="margin-bottom:.25rem"><strong>Clôture :</strong> {{ date(i.closingAt) }} à {{ time(i.closingAt) }}</p>
-            <p class="center small muted">Heures de Dakar (GMT)</p>
+            <p class="center small muted" style="margin-bottom:0">Heures de Dakar (GMT)</p>
+            @if (i.status === 'PROGRAMME') {
+              <p class="center small" style="margin:.75rem 0 0"><strong>Ouverture du vote dans</strong></p>
+              <app-countdown [target]="i.openingAt" [serverTime]="i.serverTime" />
+            }
           } @else {
-            <p class="center">Les dates et heures du scrutin seront communiquées par le Comité électoral.</p>
+            <p class="center" style="margin-bottom:0">Les dates et heures du scrutin seront communiquées par le Comité électoral.</p>
           }
         </section>
 
-        <div class="actions" style="justify-content:center;margin:1.25rem 0">
+        <div class="hero-actions">
           @if (i.status === 'OUVERT') {
             @if (session.isLoggedIn()) {
-              <a class="btn block" routerLink="/bulletin/1">Reprendre mon vote</a>
+              <a class="btn block pulse" routerLink="/bulletin/1">Reprendre mon vote</a>
             } @else {
-              <a class="btn block" routerLink="/connexion">Voter</a>
+              <a class="btn block pulse" routerLink="/connexion">Voter</a>
+            }
+            @if (i.registrationOpen) {
+              <a class="btn secondary block" routerLink="/inscription">Pas encore inscrit(e) ? S'inscrire</a>
+            } @else {
+              <p class="center small muted">Les inscriptions sont closes : seuls les membres déjà inscrits peuvent voter.</p>
             }
           } @else if (i.status === 'CLOS') {
-            <div class="alert info block" style="width:100%">Le scrutin est clos. Les résultats seront proclamés par le Comité électoral.</div>
+            <div class="alert info" style="width:100%">Le scrutin est clos. Les résultats seront proclamés par le Comité électoral.</div>
           } @else {
-            <div class="alert info" style="width:100%">Le vote n'est pas encore ouvert. Revenez à l'heure d'ouverture.</div>
+            @if (i.registrationOpen) {
+              <a class="btn block pulse" routerLink="/inscription">S'inscrire pour voter</a>
+            } @else {
+              <div class="alert warning">Les inscriptions sont actuellement fermées. Renseignez-vous auprès du Comité électoral.</div>
+            }
+            <button class="btn secondary block" type="button" disabled>Voter — disponible à l'ouverture</button>
+            <p class="center small muted" style="margin:0">Déjà inscrit(e) ? Revenez à l'ouverture et cliquez sur « Voter ».</p>
           }
         </div>
       } @else if (!error()) {
-        <p class="center muted">Chargement…</p>
+        <div class="skeleton lg" aria-hidden="true"></div>
+        <div class="skeleton" style="height:56px" aria-hidden="true"></div>
+        <p class="sr-only">Chargement…</p>
       }
 
       <section class="card" aria-labelledby="consignes">
-        <h2 id="consignes">Consignes de vote</h2>
+        <h2 id="consignes">Comment voter</h2>
         <ol style="padding-left:1.2rem;margin:0">
-          <li><strong>Identifiez-vous</strong> avec l'adresse e-mail ou le numéro WhatsApp sous lequel vous êtes inscrit(e) sur la liste électorale.</li>
+          <li><strong>Inscrivez-vous</strong> (une seule fois) : prénom(s), nom, numéro WhatsApp et adresse e-mail.
+            Confirmez avec le <strong>code reçu par e-mail</strong>. Sans confirmation, l'inscription n'est pas valable.</li>
+          <li>À l'ouverture du scrutin, cliquez sur <strong>Voter</strong> et identifiez-vous avec l'adresse e-mail de votre inscription.</li>
           <li>Vous recevez un <strong>code personnel à usage unique</strong>, valable 10 minutes. Ne le communiquez à personne.</li>
           <li>Vous votez pour <strong>les 13 postes</strong>, vice-présidences comprises : un bulletin par poste.</li>
           <li>Poste à plusieurs candidat(e)s : choisissez <strong>un(e) seul(e)</strong> candidat(e).</li>

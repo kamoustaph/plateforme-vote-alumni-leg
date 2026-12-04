@@ -76,7 +76,7 @@ public class ElectionService {
         return settings().statusAt(now());
     }
 
-    /** Les candidat(e)s et la liste électorale ne sont modifiables qu'avant l'ouverture. */
+    /** Les candidat(e)s et les corrections d'inscriptions ne sont possibles qu'avant l'ouverture. */
     public void assertModifiable() {
         ElectionStatus s = status();
         if (s == ElectionStatus.OUVERT || s == ElectionStatus.CLOS) {
@@ -97,7 +97,8 @@ public class ElectionService {
                 problems.add("Le poste « " + c.getTitle() + " » n'a aucun(e) candidat(e).");
             }
         }
-        if (voters.count() == 0) problems.add("La liste électorale est vide.");
+        // Les membres s'inscrivent eux-mêmes (avant et pendant le vote) : une base des inscrits
+        // encore vide n'empêche pas de programmer le scrutin (voir les points d'attention).
         return problems;
     }
 
@@ -110,6 +111,17 @@ public class ElectionService {
         }
         if (contests.count() != 13) {
             warnings.add("Le cahier des charges prévoit 13 scrutins ; " + contests.count() + " sont paramétrés.");
+        }
+        long confirmed = voters.countByConfirmedAtIsNotNull();
+        if (confirmed == 0) {
+            warnings.add("Aucun inscrit confirmé pour l'instant : communiquez le lien d'inscription aux membres.");
+        }
+        long pending = voters.countByConfirmedAtIsNull();
+        if (pending > 0) {
+            warnings.add(pending + " inscription(s) en attente de confirmation par code (ne pourront pas voter sans confirmation).");
+        }
+        if (!settings().isRegistrationOpen()) {
+            warnings.add("Les inscriptions sont fermées : aucun nouveau membre ne peut s'inscrire.");
         }
         return warnings;
     }
@@ -161,6 +173,24 @@ public class ElectionService {
         ElectionSettings s = settingsRepo.lockExclusive().orElseThrow();
         s.setTitle(title.trim());
         audit.log(actor, "INTITULE_MODIFIE", title.trim());
+        return s;
+    }
+
+    /**
+     * Ouverture ou fermeture des inscriptions en ligne (avant ou pendant le vote).
+     * Après la clôture du scrutin, les inscriptions sont de toute façon terminées.
+     */
+    @Transactional
+    public ElectionSettings setRegistrationOpen(boolean open, String actor) {
+        ElectionSettings s = settingsRepo.lockExclusive().orElseThrow();
+        if (s.statusAt(now()) == ElectionStatus.CLOS) {
+            throw ApiException.conflict("ELECTION_LOCKED", "Le scrutin est clos : les inscriptions sont terminées.");
+        }
+        if (s.isRegistrationOpen() != open) {
+            s.setRegistrationOpen(open);
+            audit.log(actor, open ? "INSCRIPTIONS_OUVERTES" : "INSCRIPTIONS_FERMEES",
+                    "Inscrits confirmés : " + voters.countByConfirmedAtIsNotNull());
+        }
         return s;
     }
 
@@ -234,7 +264,8 @@ public class ElectionService {
 
     /**
      * Remise à zéro après le vote d'essai : supprime les bulletins et codes, remet les
-     * électeurs à « n'a pas voté » (ou vide la liste), efface la programmation.
+     * inscrits à « n'a pas voté » (ou supprime les inscrits de l'essai), efface la programmation
+     * et rouvre les inscriptions.
      * Les candidat(e)s, les photos, les comptes et le journal sont conservés.
      */
     @Transactional
@@ -259,8 +290,8 @@ public class ElectionService {
         s.reset();
         rateLimiter.clear();
         audit.log(actor, "REMISE_A_ZERO", "Bulletins supprimés : " + nbBallots
-                + (deleteVoters ? " ; liste électorale supprimée (" + nbVoters + " électeurs)"
-                                : " ; électeurs conservés (" + nbVoters + "), émargements effacés"));
+                + (deleteVoters ? " ; inscrits supprimés (" + nbVoters + ")"
+                                : " ; inscrits conservés (" + nbVoters + "), émargements effacés"));
     }
 
     public String fmt(Instant instant) {

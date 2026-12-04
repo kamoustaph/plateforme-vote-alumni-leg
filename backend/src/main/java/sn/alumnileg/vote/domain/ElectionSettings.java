@@ -34,6 +34,9 @@ public class ElectionSettings {
     @Column(name = "opening_logged_at")
     private Instant openingLoggedAt;
 
+    @Column(name = "registration_open", nullable = false)
+    private boolean registrationOpen = true;
+
     protected ElectionSettings() { }
 
     public ElectionStatus statusAt(Instant now) {
@@ -70,7 +73,16 @@ public class ElectionSettings {
     public Instant getOpeningLoggedAt() { return openingLoggedAt; }
     public void setOpeningLoggedAt(Instant openingLoggedAt) { this.openingLoggedAt = openingLoggedAt; }
 
+    public boolean isRegistrationOpen() { return registrationOpen; }
+    public void setRegistrationOpen(boolean registrationOpen) { this.registrationOpen = registrationOpen; }
+
+    /** Les inscriptions sont acceptées tant que le scrutin n'est pas clos et qu'elles n'ont pas été fermées. */
+    public boolean registrationAllowedAt(Instant now) {
+        return registrationOpen && statusAt(now) != ElectionStatus.CLOS;
+    }
+
     public void reset() {
+        this.registrationOpen = true;
         this.openingLoggedAt = null;
         this.openingAt = null;
         this.closingAt = null;

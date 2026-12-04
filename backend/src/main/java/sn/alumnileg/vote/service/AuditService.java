@@ -19,6 +19,8 @@ import sn.alumnileg.vote.security.RequestContext;
 public class AuditService {
 
     public static final String SYSTEM = "système";
+    /** Auteur des entrées liées à l'inscription en ligne d'un membre. */
+    public static final String VOTER = "inscription en ligne";
 
     private final AuditLogRepository repository;
     private final Clock clock;

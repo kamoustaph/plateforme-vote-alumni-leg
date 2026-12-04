@@ -28,12 +28,16 @@ import sn.alumnileg.vote.security.RateLimiter;
 import sn.alumnileg.vote.security.RequestContext;
 import sn.alumnileg.vote.security.TokenService;
 import sn.alumnileg.vote.service.ApiException;
+import sn.alumnileg.vote.service.AuditService;
 import sn.alumnileg.vote.service.ContactNormalizer;
 import sn.alumnileg.vote.service.ElectionService;
 
 /**
- * Accès de l'électeur : il saisit son adresse e-mail ou son numéro WhatsApp, la plateforme
- * vérifie qu'il figure sur la liste électorale et lui envoie un code personnel à usage unique.
+ * Codes personnels à usage unique.
+ * <ul>
+ *   <li>À l'inscription, le code confirme l'adresse e-mail du membre (inscription valable).</li>
+ *   <li>Pendant le scrutin, le code identifie l'inscrit et lui donne accès à ses bulletins.</li>
+ * </ul>
  */
 @Service
 public class OtpService {
@@ -41,12 +45,18 @@ public class OtpService {
     private static final Logger log = LoggerFactory.getLogger(OtpService.class);
 
     public static final String GENERIC_SENT_MESSAGE =
-            "Si ce contact figure sur la liste électorale, un code personnel vient de vous être envoyé. "
+            "Si ce contact correspond à une inscription, un code personnel vient de vous être envoyé. "
             + "Il est valable %d minutes.";
 
     public record RequestResult(String message, String channel) { }
 
-    public record VerifyResult(String token, boolean alreadyVoted, String firstName) { }
+    /**
+     * @param token          jeton d'accès aux bulletins (seulement si le vote est ouvert)
+     * @param registrationConfirmed l'inscription vient d'être (ou était déjà) confirmée
+     * @param electionOpen   le vote est ouvert : l'électeur est dirigé directement vers ses bulletins
+     */
+    public record VerifyResult(String token, boolean alreadyVoted, String firstName,
+                               boolean registrationConfirmed, boolean electionOpen) { }
 
     private final VoterRepository voters;
     private final OtpChallengeRepository challenges;
@@ -54,18 +64,21 @@ public class OtpService {
     private final ElectionService election;
     private final TokenService tokens;
     private final RateLimiter rateLimiter;
+    private final AuditService audit;
     private final VoteProperties props;
     private final SecureRandom random = new SecureRandom();
     private final byte[] hmacKey;
 
     public OtpService(VoterRepository voters, OtpChallengeRepository challenges, List<OtpSender> senders,
-                      ElectionService election, TokenService tokens, RateLimiter rateLimiter, VoteProperties props) {
+                      ElectionService election, TokenService tokens, RateLimiter rateLimiter, AuditService audit,
+                      VoteProperties props) {
         this.voters = voters;
         this.challenges = challenges;
         this.senders = senders;
         this.election = election;
         this.tokens = tokens;
         this.rateLimiter = rateLimiter;
+        this.audit = audit;
         this.props = props;
         this.hmacKey = ("otp:" + props.security().jwtSecret()).getBytes(StandardCharsets.UTF_8);
     }
@@ -86,23 +99,45 @@ public class OtpService {
         return email && phone ? List.of("email", "whatsapp") : email ? List.of("email") : List.of("whatsapp");
     }
 
+    /** Connexion d'un inscrit pour voter (vote ouvert uniquement). Réponse identique que le contact existe ou non. */
     @Transactional
     public RequestResult request(String identifier) {
         rateLimiter.check("otp-ip:" + RequestContext.clientIp(), 30, Duration.ofMinutes(10));
         assertOpen();
         boolean byEmail = ContactNormalizer.looksLikeEmail(identifier);
-        OtpSender sender = senderFor(byEmail).orElseThrow(() -> ApiException.badRequest("CHANNEL_DISABLED",
-                byEmail ? "La connexion par e-mail n'est pas disponible. Utilisez votre numéro WhatsApp."
-                        : "La connexion par numéro WhatsApp n'est pas disponible. Utilisez votre adresse e-mail."));
+        OtpSender sender = senderOrFail(byEmail);
         String message = GENERIC_SENT_MESSAGE.formatted(props.otp().validity().toMinutes());
         Optional<Voter> voter = find(identifier, byEmail);
-        if (voter.isEmpty()) {
+        // Inscription non confirmée alors que les inscriptions sont fermées : traitée comme inconnue.
+        if (voter.isEmpty() || (!voter.get().isConfirmed() && !election.settings().registrationAllowedAt(election.now()))) {
             return new RequestResult(message, sender.channel());
         }
-        Voter v = voter.get();
+        send(voter.get(), sender);
+        return new RequestResult(message, sender.channel());
+    }
+
+    /** Envoi du code de confirmation d'une inscription (toujours à l'adresse e-mail saisie). */
+    @Transactional
+    public RequestResult sendRegistrationCode(Voter v) {
+        OtpSender sender = senderOrFail(true);
+        send(v, sender);
+        return new RequestResult("Un code de confirmation vient d'être envoyé à " + maskEmail(v.getEmail())
+                + ". Il est valable " + props.otp().validity().toMinutes() + " minutes.", sender.channel());
+    }
+
+    private OtpSender senderOrFail(boolean byEmail) {
+        return senderFor(byEmail).orElseThrow(() -> ApiException.badRequest("CHANNEL_DISABLED",
+                byEmail ? "L'envoi de codes par e-mail n'est pas disponible. Utilisez votre numéro WhatsApp."
+                        : "La connexion par numéro WhatsApp n'est pas disponible. Utilisez votre adresse e-mail."));
+    }
+
+    private void send(Voter v, OtpSender sender) {
         Instant now = election.now();
         Optional<OtpChallenge> last = challenges.findFirstByVoterIdOrderByCreatedAtDesc(v.getId());
-        if (last.isPresent() && last.get().getCreatedAt().isAfter(now.minus(props.otp().resendDelay()))) {
+        // Délai d'une minute entre deux envois, sauf si le code précédent vient d'être utilisé
+        // (ex. inscription confirmée puis connexion pour voter).
+        boolean lastUsed = last.isPresent() && last.get().isConsumed() && last.get().getAttempts() < props.otp().maxAttempts();
+        if (last.isPresent() && !lastUsed && last.get().getCreatedAt().isAfter(now.minus(props.otp().resendDelay()))) {
             throw ApiException.tooMany("Un code vient d'être envoyé. Patientez une minute avant d'en redemander un.");
         }
         if (challenges.countByVoterIdAndCreatedAtAfter(v.getId(), now.minus(Duration.ofHours(1))) >= props.otp().maxPerHour()) {
@@ -126,13 +161,20 @@ public class OtpService {
             throw new ApiException(HttpStatus.BAD_GATEWAY, "SEND_FAILED",
                     "L'envoi du code a échoué. Réessayez dans quelques instants.");
         }
-        return new RequestResult(message, sender.channel());
+    }
+
+    static String maskEmail(String email) {
+        if (email == null) return "";
+        int at = email.indexOf('@');
+        if (at <= 1) return email;
+        return email.charAt(0) + "•••" + email.substring(at - 1);
     }
 
     @Transactional(noRollbackFor = ApiException.class)
     public VerifyResult verify(String identifier, String code) {
         rateLimiter.check("otp-verify-ip:" + RequestContext.clientIp(), 60, Duration.ofMinutes(10));
-        assertOpen();
+        ElectionStatus st = election.status();
+        if (st == ElectionStatus.CLOS) throw ApiException.conflict("NOT_OPEN", "Le scrutin est clos.");
         ApiException invalid = ApiException.badRequest("INVALID_CODE", "Code incorrect ou expiré.");
         if (code == null || !code.trim().matches("\\d{4,8}")) throw invalid;
         boolean byEmail = ContactNormalizer.looksLikeEmail(identifier);
@@ -155,10 +197,21 @@ public class OtpService {
             throw invalid;
         }
         ch.consume();
-        if (v.isHasVoted()) {
-            return new VerifyResult(null, true, v.getFirstName());
+        Instant now = election.now();
+        if (!v.isConfirmed()) {
+            if (!election.settings().registrationAllowedAt(now)) {
+                throw ApiException.conflict("REGISTRATION_CLOSED",
+                        "Les inscriptions sont fermées : votre inscription n'a pas pu être confirmée. Contactez le Comité électoral.");
+            }
+            v.confirm(now);
+            audit.log(AuditService.VOTER, "INSCRIPTION_CONFIRMEE", "Inscrit n°" + v.getId() + " : "
+                    + v.getFirstName() + " " + v.getLastName());
         }
-        return new VerifyResult(tokens.voterToken(v.getId()), false, v.getFirstName());
+        boolean open = st == ElectionStatus.OUVERT;
+        if (v.isHasVoted()) {
+            return new VerifyResult(null, true, v.getFirstName(), true, open);
+        }
+        return new VerifyResult(open ? tokens.voterToken(v.getId()) : null, false, v.getFirstName(), true, open);
     }
 
     private Optional<Voter> find(String identifier, boolean byEmail) {

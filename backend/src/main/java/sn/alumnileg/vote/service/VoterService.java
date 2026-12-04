@@ -1,151 +1,160 @@
 package sn.alumnileg.vote.service;
 
-import java.util.*;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import sn.alumnileg.vote.domain.ElectionSettings;
+import sn.alumnileg.vote.domain.ElectionStatus;
 import sn.alumnileg.vote.domain.Voter;
 import sn.alumnileg.vote.repository.VoterRepository;
+import sn.alumnileg.vote.security.RateLimiter;
+import sn.alumnileg.vote.security.RequestContext;
+import sn.alumnileg.vote.service.otp.OtpService;
 
-/** Gestion de la liste électorale (prénom(s), nom, numéro WhatsApp, adresse e-mail). */
+/**
+ * Base des inscrits (prénom(s), nom, numéro WhatsApp, adresse e-mail).
+ * <p>
+ * Chaque membre s'inscrit lui-même en ligne ; l'inscription est confirmée par le code reçu
+ * par e-mail. Les inscrits sont conservés : ils forment la base de référence des membres.
+ */
 @Service
 public class VoterService {
 
-    public enum ImportMode { REMPLACER, AJOUTER }
+    public enum StatusFilter { TOUS, CONFIRMES, EN_ATTENTE, VOTANTS, NON_VOTANTS }
+
+    public enum SortOrder { RECENTS, NOM }
 
     public record VoterInput(String firstName, String lastName, String whatsapp, String email) { }
 
-    public record ImportError(int line, String message) { }
-
-    public record ImportReport(boolean success, int imported, int totalAfter, List<ImportError> errors) { }
+    /** Réponse à une inscription : le code de confirmation a été envoyé à {@code email}. */
+    public record RegistrationResult(String message, String channel, String email) { }
 
     private final VoterRepository voters;
     private final ElectionService election;
+    private final OtpService otp;
     private final AuditService audit;
+    private final RateLimiter rateLimiter;
 
-    public VoterService(VoterRepository voters, ElectionService election, AuditService audit) {
+    public VoterService(VoterRepository voters, ElectionService election, OtpService otp,
+                        AuditService audit, RateLimiter rateLimiter) {
         this.voters = voters;
         this.election = election;
+        this.otp = otp;
         this.audit = audit;
+        this.rateLimiter = rateLimiter;
     }
+
+    // ------------------------------------------------------------------ Inscription en ligne
+
+    /**
+     * Inscription d'un membre. Les quatre informations sont obligatoires. L'inscription n'est
+     * valable qu'après saisie du code envoyé à l'adresse e-mail (voir {@link OtpService#verify}).
+     * <ul>
+     *   <li>Adresse déjà confirmée : refus (« déjà inscrit(e) », il suffit de se connecter pour voter).</li>
+     *   <li>Inscription commencée mais non confirmée : informations mises à jour, nouveau code envoyé.</li>
+     *   <li>Numéro WhatsApp d'un autre inscrit confirmé : refus (un membre, une inscription).</li>
+     * </ul>
+     */
+    @Transactional
+    public RegistrationResult register(VoterInput in) {
+        rateLimiter.check("register-ip:" + RequestContext.clientIp(), 20, Duration.ofHours(1));
+        Instant now = election.now();
+        ElectionSettings s = election.settings();
+        if (!s.registrationAllowedAt(now)) {
+            throw ApiException.conflict("REGISTRATION_CLOSED", s.statusAt(now) == ElectionStatus.CLOS
+                    ? "Le scrutin est clos : les inscriptions sont terminées."
+                    : "Les inscriptions sont fermées. Contactez le Comité électoral.");
+        }
+        Voter n = normalized(in);
+        if (n.getEmail() == null) throw ApiException.badRequest("REQUIRED", "L'adresse e-mail est obligatoire : le code de confirmation y est envoyé.");
+        if (n.getWhatsapp() == null) throw ApiException.badRequest("REQUIRED", "Le numéro WhatsApp est obligatoire.");
+
+        Optional<Voter> byEmail = voters.findByEmail(n.getEmail());
+        Optional<Voter> byPhone = voters.findByWhatsapp(n.getWhatsapp());
+        if (byEmail.isPresent() && byEmail.get().isConfirmed()) {
+            throw ApiException.conflict("ALREADY_REGISTERED",
+                    "Vous êtes déjà inscrit(e) avec cette adresse e-mail. Pour voter, utilisez le bouton « Voter ».");
+        }
+        if (byPhone.isPresent() && byEmail.map(e -> !e.getId().equals(byPhone.get().getId())).orElse(true)) {
+            if (byPhone.get().isConfirmed()) {
+                throw ApiException.conflict("PHONE_TAKEN",
+                        "Ce numéro WhatsApp est déjà utilisé par un autre inscrit. Contactez le Comité électoral s'il s'agit d'une erreur.");
+            }
+            // Inscription commencée (non confirmée) avec ce numéro : remplacée par la nouvelle demande.
+            voters.delete(byPhone.get());
+            voters.flush();
+        }
+        Voter v;
+        if (byEmail.isPresent()) {
+            v = byEmail.get();
+            v.setFirstName(n.getFirstName());
+            v.setLastName(n.getLastName());
+            v.setWhatsapp(n.getWhatsapp());
+            v.setRegisteredAt(now);
+        } else {
+            v = voters.save(n.registeredAt(now));
+        }
+        voters.flush();
+        OtpService.RequestResult sent = otp.sendRegistrationCode(v);
+        return new RegistrationResult(sent.message(), sent.channel(), v.getEmail());
+    }
+
+    // ------------------------------------------------------------------ Administration
 
     @Transactional(readOnly = true)
-    public Page<Voter> search(String q, int page, int size) {
-        return voters.search(q == null ? "" : q.trim(), PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 200)));
+    public Page<Voter> search(String q, StatusFilter status, SortOrder sort, int page, int size) {
+        Sort order = sort == SortOrder.NOM
+                ? Sort.by("lastName", "firstName", "id")
+                : Sort.by(Sort.Order.desc("registeredAt"), Sort.Order.desc("id"));
+        return voters.search(q == null ? "" : q.trim(), (status == null ? StatusFilter.TOUS : status).name(),
+                PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 200), order));
     }
 
-    @Transactional
-    public Voter create(VoterInput in, String actor) {
-        election.assertModifiable();
-        Voter v = normalized(in, null);
-        checkUnique(v.getEmail(), v.getWhatsapp(), null);
-        Voter saved = voters.save(v);
-        audit.log(actor, "ELECTEUR_AJOUTE", "Électeur n°" + saved.getId() + " : " + saved.getFirstName() + " " + saved.getLastName());
-        return saved;
-    }
-
+    /** Correction d'une inscription (faute de frappe). Impossible pendant et après le vote. */
     @Transactional
     public Voter update(Long id, VoterInput in, String actor) {
         election.assertModifiable();
-        Voter v = voters.findById(id).orElseThrow(() -> ApiException.notFound("Électeur introuvable."));
-        Voter n = normalized(in, null);
+        Voter v = voters.findById(id).orElseThrow(() -> ApiException.notFound("Inscrit introuvable."));
+        Voter n = normalized(in);
+        if (n.getEmail() == null || n.getWhatsapp() == null) {
+            throw ApiException.badRequest("REQUIRED", "Le numéro WhatsApp et l'adresse e-mail sont obligatoires.");
+        }
         checkUnique(n.getEmail(), n.getWhatsapp(), id);
+        boolean emailChanged = !n.getEmail().equals(v.getEmail());
         v.setFirstName(n.getFirstName());
         v.setLastName(n.getLastName());
-        v.setEmail(n.getEmail());
         v.setWhatsapp(n.getWhatsapp());
-        audit.log(actor, "ELECTEUR_MODIFIE", "Électeur n°" + id + " : " + v.getFirstName() + " " + v.getLastName());
+        v.setEmail(n.getEmail());
+        if (emailChanged) v.unconfirm(); // la nouvelle adresse doit être confirmée par l'inscrit
+        audit.log(actor, "ELECTEUR_MODIFIE", "Inscrit n°" + id + " : " + v.getFirstName() + " " + v.getLastName()
+                + (emailChanged ? " (adresse e-mail modifiée : nouvelle confirmation nécessaire)" : ""));
         return v;
     }
 
+    /** Suppression d'une inscription (doublon, personne non membre). Jamais d'un électeur ayant voté. */
     @Transactional
     public void delete(Long id, String actor) {
-        election.assertModifiable();
-        Voter v = voters.findById(id).orElseThrow(() -> ApiException.notFound("Électeur introuvable."));
+        if (election.status() == ElectionStatus.CLOS) {
+            throw ApiException.conflict("ELECTION_LOCKED", "Le scrutin est clos : la base des inscrits ne peut plus être modifiée.");
+        }
+        Voter v = voters.findById(id).orElseThrow(() -> ApiException.notFound("Inscrit introuvable."));
+        if (v.isHasVoted()) {
+            throw ApiException.conflict("HAS_VOTED", "Cet électeur a déjà voté : son inscription ne peut pas être supprimée.");
+        }
         voters.delete(v);
-        audit.log(actor, "ELECTEUR_SUPPRIME", "Électeur n°" + id + " : " + v.getFirstName() + " " + v.getLastName());
+        audit.log(actor, "ELECTEUR_SUPPRIME", "Inscrit n°" + id + " : " + v.getFirstName() + " " + v.getLastName());
     }
 
-    /**
-     * Import depuis un tableur. Tout ou rien : si une seule ligne est invalide, rien n'est
-     * importé et le rapport liste toutes les erreurs à corriger.
-     */
-    @Transactional
-    public ImportReport importFile(String filename, byte[] content, ImportMode mode, String actor) {
-        election.assertModifiable();
-        List<SpreadsheetParser.Row> rows = SpreadsheetParser.parse(filename, content);
-        List<ImportError> errors = new ArrayList<>();
-        int headerIdx = -1;
-        for (int i = 0; i < rows.size(); i++) if (!rows.get(i).isBlank()) { headerIdx = i; break; }
-        if (headerIdx < 0) {
-            return new ImportReport(false, 0, (int) voters.count(), List.of(new ImportError(0, "Le fichier est vide.")));
-        }
-        SpreadsheetParser.Row header = rows.get(headerIdx);
-        int iFirst = -1, iLast = -1, iPhone = -1, iEmail = -1;
-        for (int c = 0; c < header.cells().size(); c++) {
-            String h = SpreadsheetParser.normalizeHeader(header.get(c));
-            if (h.startsWith("prenom") || h.equals("firstname")) iFirst = c;
-            else if (h.equals("nom") || h.equals("nomdefamille") || h.equals("lastname")) iLast = c;
-            else if (h.contains("whatsapp") || h.contains("telephone") || h.startsWith("tel")
-                    || h.startsWith("numero") || h.contains("portable") || h.equals("phone")) iPhone = c;
-            else if (h.contains("mail") || h.equals("courriel")) iEmail = c;
-        }
-        if (iFirst < 0 || iLast < 0 || iPhone < 0 || iEmail < 0) {
-            return new ImportReport(false, 0, (int) voters.count(), List.of(new ImportError(header.lineNumber(),
-                    "En-têtes attendus : « Prénom(s) », « Nom », « Numéro WhatsApp », « Adresse e-mail ». "
-                            + "En-têtes trouvés : " + String.join(" | ", header.cells()))));
-        }
-        Map<String, Integer> seenEmail = new HashMap<>();
-        Map<String, Integer> seenPhone = new HashMap<>();
-        if (mode == ImportMode.AJOUTER) {
-            for (Voter v : voters.findAll()) {
-                if (v.getEmail() != null) seenEmail.put(v.getEmail(), 0);
-                if (v.getWhatsapp() != null) seenPhone.put(v.getWhatsapp(), 0);
-            }
-        }
-        List<Voter> toSave = new ArrayList<>();
-        for (int i = headerIdx + 1; i < rows.size(); i++) {
-            SpreadsheetParser.Row r = rows.get(i);
-            if (r.isBlank()) continue;
-            try {
-                Voter v = normalized(new VoterInput(r.get(iFirst), r.get(iLast), r.get(iPhone), r.get(iEmail)), r.lineNumber());
-                if (v.getEmail() != null) {
-                    Integer prev = seenEmail.putIfAbsent(v.getEmail(), r.lineNumber());
-                    if (prev != null) throw ApiException.badRequest("DUPLICATE", "Adresse e-mail en double ("
-                            + v.getEmail() + ")" + (prev == 0 ? " : déjà dans la liste" : " : déjà présente ligne " + prev));
-                }
-                if (v.getWhatsapp() != null) {
-                    Integer prev = seenPhone.putIfAbsent(v.getWhatsapp(), r.lineNumber());
-                    if (prev != null) throw ApiException.badRequest("DUPLICATE", "Numéro WhatsApp en double ("
-                            + v.getWhatsapp() + ")" + (prev == 0 ? " : déjà dans la liste" : " : déjà présent ligne " + prev));
-                }
-                toSave.add(v);
-            } catch (ApiException e) {
-                errors.add(new ImportError(r.lineNumber(), e.getMessage()));
-            }
-        }
-        if (toSave.isEmpty() && errors.isEmpty()) {
-            errors.add(new ImportError(header.lineNumber(), "Aucun électeur trouvé sous la ligne d'en-têtes."));
-        }
-        if (!errors.isEmpty()) {
-            return new ImportReport(false, 0, (int) voters.count(), errors);
-        }
-        long before = voters.count();
-        if (mode == ImportMode.REMPLACER) {
-            voters.deleteAllInBatch();
-            voters.flush();
-        }
-        voters.saveAll(toSave);
-        long after = voters.count();
-        audit.log(actor, "LISTE_ELECTORALE_IMPORTEE", "Fichier « " + filename + " » (" + mode.name().toLowerCase()
-                + ") : " + toSave.size() + " électeurs importés ; avant : " + before + " ; après : " + after);
-        return new ImportReport(true, toSave.size(), (int) after, List.of());
-    }
+    // ------------------------------------------------------------------ Outils
 
-    private Voter normalized(VoterInput in, Integer line) {
+    private Voter normalized(VoterInput in) {
         String first = clean(in.firstName());
         String last = clean(in.lastName());
         if (first.isEmpty()) throw ApiException.badRequest("REQUIRED", "Prénom(s) manquant(s).");
@@ -153,18 +162,15 @@ public class VoterService {
         if (first.length() > 120 || last.length() > 120) throw ApiException.badRequest("TOO_LONG", "Nom ou prénom trop long.");
         String email = ContactNormalizer.normalizeEmail(in.email());
         String phone = ContactNormalizer.normalizePhone(in.whatsapp());
-        if (email == null && phone == null) {
-            throw ApiException.badRequest("CONTACT_REQUIRED", "Il faut au moins un numéro WhatsApp ou une adresse e-mail.");
-        }
         return new Voter(first, last, phone, email);
     }
 
     private void checkUnique(String email, String phone, Long selfId) {
-        if (email != null) voters.findByEmail(email).filter(o -> !o.getId().equals(selfId)).ifPresent(o -> {
-            throw ApiException.conflict("DUPLICATE", "Cette adresse e-mail est déjà utilisée par un autre électeur.");
+        voters.findByEmail(email).filter(o -> !o.getId().equals(selfId)).ifPresent(o -> {
+            throw ApiException.conflict("DUPLICATE", "Cette adresse e-mail est déjà utilisée par un autre inscrit.");
         });
-        if (phone != null) voters.findByWhatsapp(phone).filter(o -> !o.getId().equals(selfId)).ifPresent(o -> {
-            throw ApiException.conflict("DUPLICATE", "Ce numéro WhatsApp est déjà utilisé par un autre électeur.");
+        voters.findByWhatsapp(phone).filter(o -> !o.getId().equals(selfId)).ifPresent(o -> {
+            throw ApiException.conflict("DUPLICATE", "Ce numéro WhatsApp est déjà utilisé par un autre inscrit.");
         });
     }
 

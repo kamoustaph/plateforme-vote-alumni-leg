@@ -135,7 +135,7 @@ public class ExportService {
             sum.setSpacingAfter(6);
             addKv(sum, "Ouverture", fmt(r.openingAt()), bold, body);
             addKv(sum, "Clôture", fmt(r.closedAt()), bold, body);
-            addKv(sum, "Électeurs inscrits", String.valueOf(r.participation().registered()), bold, body);
+            addKv(sum, "Électeurs inscrits (confirmés)", String.valueOf(r.participation().registered()), bold, body);
             addKv(sum, "Votants", String.valueOf(r.participation().voted()), bold, body);
             addKv(sum, "Taux de participation", pct(r.participation().rate()), bold, body);
             addKv(sum, "Bulletins dans l'urne (tous postes)", String.valueOf(r.totalBallots()), bold, body);
@@ -326,7 +326,7 @@ public class ExportService {
             Object[][] kv = {
                     {"Ouverture", fmt(r.openingAt())},
                     {"Clôture", fmt(r.closedAt())},
-                    {"Électeurs inscrits", r.participation().registered()},
+                    {"Électeurs inscrits (confirmés)", r.participation().registered()},
                     {"Votants", r.participation().voted()},
                     {"Taux de participation (%)", r.participation().rate()},
                     {"Bulletins dans l'urne (tous postes)", r.totalBallots()},
@@ -448,6 +448,58 @@ public class ExportService {
         if (v instanceof Number n) c.setCellValue(n.doubleValue());
         else c.setCellValue(String.valueOf(v));
         if (st != null) c.setCellStyle(st);
+    }
+
+    // =================================================================== Base des inscrits
+
+    /**
+     * Base de référence des membres inscrits (tableur). Ne contient que « qui a voté »,
+     * jamais ce qui a été voté.
+     */
+    public byte[] registrantsXlsx(List<sn.alumnileg.vote.domain.Voter> list, Instant generatedAt) {
+        try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            XSSFCellStyle header = wb.createCellStyle();
+            XSSFFont hf = wb.createFont();
+            hf.setBold(true);
+            hf.setColor(new XSSFColor(Color.WHITE, null));
+            header.setFont(hf);
+            header.setFillForegroundColor(new XSSFColor(Brand.NAVY, null));
+            header.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            XSSFCellStyle titleStyle = wb.createCellStyle();
+            XSSFFont tf = wb.createFont();
+            tf.setBold(true);
+            tf.setFontHeightInPoints((short) 14);
+            tf.setColor(new XSSFColor(Brand.NAVY, null));
+            titleStyle.setFont(tf);
+
+            Sheet s = wb.createSheet("Inscrits");
+            setCell(s, 0, 0, "Réseau des Alumni du LEG — Base des inscrits", titleStyle);
+            setCell(s, 1, 0, "Extraction du " + fmt(generatedAt) + " (heure de Dakar) — " + list.size() + " inscrit(s)", null);
+            String[] cols = {"N°", "Prénom(s)", "Nom", "Numéro WhatsApp", "Adresse e-mail", "Inscrit(e) le",
+                    "Inscription", "A voté"};
+            Row h = s.createRow(3);
+            for (int i = 0; i < cols.length; i++) setCell(h, i, cols[i], header);
+            int row = 4;
+            for (sn.alumnileg.vote.domain.Voter v : list) {
+                Row r = s.createRow(row++);
+                writeValue(r.createCell(0), v.getId(), null);
+                setCell(r, 1, v.getFirstName(), null);
+                setCell(r, 2, v.getLastName(), null);
+                setCell(r, 3, v.getWhatsapp() == null ? "" : v.getWhatsapp(), null);
+                setCell(r, 4, v.getEmail() == null ? "" : v.getEmail(), null);
+                setCell(r, 5, fmt(v.getRegisteredAt()), null);
+                setCell(r, 6, v.isConfirmed() ? "Confirmée" : "En attente de confirmation", null);
+                setCell(r, 7, v.isHasVoted() ? "Oui" : "Non", null);
+            }
+            int[] widths = {8, 22, 20, 20, 34, 20, 26, 10};
+            for (int i = 0; i < widths.length; i++) s.setColumnWidth(i, widths[i] * 256);
+            s.createFreezePane(0, 4);
+            s.setAutoFilter(new CellRangeAddress(3, Math.max(3, row - 1), 0, cols.length - 1));
+            wb.write(out);
+            return out.toByteArray();
+        } catch (IOException ex) {
+            throw new IllegalStateException("Génération du tableur impossible", ex);
+        }
     }
 
     public static String filenameBase(ResultsService.Results r) {

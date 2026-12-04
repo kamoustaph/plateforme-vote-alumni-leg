@@ -5,6 +5,8 @@ import { AdminSession } from '../core/admin-session.service';
 import { Api } from '../core/api.service';
 import { errorMessage } from '../core/errors';
 import { AdminAccount } from '../core/models';
+import { DialogService } from '../shared/dialog.service';
+import { ToastService } from '../shared/toast.service';
 
 /** Comptes des membres du Pôle candidatures : un mot de passe propre à chacun. */
 @Component({
@@ -13,7 +15,6 @@ import { AdminAccount } from '../core/models';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h1>Comptes administrateurs</h1>
-    @if (message()) { <div class="alert success" role="status">{{ message() }}</div> }
     @if (error()) { <div class="alert error" role="alert">{{ error() }}</div> }
 
     <section class="card">
@@ -68,9 +69,10 @@ import { AdminAccount } from '../core/models';
 export class AccountsPage implements OnInit {
   private readonly api = inject(Api);
   private readonly session = inject(AdminSession);
+  private readonly dialog = inject(DialogService);
+  private readonly toast = inject(ToastService);
   readonly accounts = signal<AdminAccount[]>([]);
   readonly error = signal<string | null>(null);
-  readonly message = signal<string | null>(null);
   readonly busy = signal(false);
   nu = ''; nf = ''; np = ''; cp = ''; pp = '';
 
@@ -89,9 +91,8 @@ export class AccountsPage implements OnInit {
   private handle(obs: import('rxjs').Observable<unknown>, msg: string, after?: () => void): void {
     this.busy.set(true);
     this.error.set(null);
-    this.message.set(null);
     obs.subscribe({
-      next: () => { this.busy.set(false); this.message.set(msg); after?.(); this.load(); },
+      next: () => { this.busy.set(false); this.toast.success(msg); after?.(); this.load(); },
       error: e => { this.busy.set(false); this.error.set(errorMessage(e)); },
     });
   }
@@ -100,13 +101,31 @@ export class AccountsPage implements OnInit {
     this.handle(this.api.createAccount(this.nu, this.nf, this.np), 'Compte créé.', () => { this.nu = this.nf = this.np = ''; });
   }
 
-  toggle(a: AdminAccount): void {
-    this.handle(this.api.setAccountActive(a.id, !a.active), a.active ? 'Compte désactivé.' : 'Compte activé.');
+  async toggle(a: AdminAccount): Promise<void> {
+    const ok = await this.dialog.confirm(a.active ? {
+      title: 'Désactiver ce compte ?',
+      message: 'Le membre perd immédiatement l\'accès à l\'espace d\'administration. Vous pourrez le réactiver.',
+      details: [{ label: 'Membre', value: `${a.fullName} (${a.username})` }],
+      tone: 'danger',
+      confirmLabel: 'Désactiver',
+    } : {
+      title: 'Réactiver ce compte ?',
+      details: [{ label: 'Membre', value: `${a.fullName} (${a.username})` }],
+      confirmLabel: 'Réactiver',
+    });
+    if (ok) this.handle(this.api.setAccountActive(a.id, !a.active), a.active ? 'Compte désactivé.' : 'Compte activé.');
   }
 
-  resetPwd(a: AdminAccount): void {
-    const p = prompt(`Nouveau mot de passe pour ${a.fullName} (10 caractères minimum, lettres et chiffres) :`);
-    if (p) this.handle(this.api.resetAccountPassword(a.id, p), 'Mot de passe réinitialisé.');
+  async resetPwd(a: AdminAccount): Promise<void> {
+    const r = await this.dialog.open({
+      title: 'Nouveau mot de passe',
+      message: `Pour ${a.fullName}. À lui transmettre en privé ; il pourra le changer ensuite.`,
+      icon: '🔑',
+      confirmLabel: 'Enregistrer',
+      fields: [{ key: 'pwd', label: 'Nouveau mot de passe', type: 'password', required: true, autocomplete: 'new-password',
+        hint: '10 caractères minimum, lettres et chiffres.' }],
+    });
+    if (r) this.handle(this.api.resetAccountPassword(a.id, r.values['pwd']), 'Mot de passe réinitialisé.');
   }
 
   changeMine(): void {

@@ -23,7 +23,11 @@ import sn.alumnileg.vote.service.TallyService.*;
 @Service
 public class ResultsService {
 
-    public record Participation(long registered, long voted, BigDecimal rate) { }
+    /**
+     * @param registered inscrits confirmés (base du taux de participation)
+     * @param pending    inscriptions commencées mais non confirmées par le code
+     */
+    public record Participation(long registered, long voted, BigDecimal rate, long pending) { }
 
     public record ElectedRow(String contest, String sector, String firstName, String lastName,
                              long votes, BigDecimal percent) { }
@@ -50,9 +54,10 @@ public class ResultsService {
 
     @Transactional(readOnly = true)
     public Participation participation() {
-        long registered = voters.count();
+        long registered = voters.countByConfirmedAtIsNotNull();
         long voted = voters.countByHasVotedTrue();
-        return new Participation(registered, voted, TallyService.percent(voted, registered));
+        return new Participation(registered, voted, TallyService.percent(voted, registered),
+                voters.countByConfirmedAtIsNull());
     }
 
     public Results results() {

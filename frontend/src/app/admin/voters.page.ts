@@ -1,137 +1,147 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { Api, saveBlob } from '../core/api.service';
 import { errorMessage } from '../core/errors';
-import { ImportReport, Page, VoterView } from '../core/models';
+import { Page, Participation, VoterSort, VoterStatusFilter, VoterView } from '../core/models';
+import { formatDateTime } from '../core/time';
+import { DialogService } from '../shared/dialog.service';
+import { Pager } from '../shared/pager';
+import { ToastService } from '../shared/toast.service';
 
-interface VoterForm { firstName: string; lastName: string; whatsapp: string; email: string; }
+const FILTERS: { value: VoterStatusFilter; label: string }[] = [
+  { value: 'TOUS', label: 'Tous' },
+  { value: 'CONFIRMES', label: 'Confirmés' },
+  { value: 'EN_ATTENTE', label: 'En attente' },
+  { value: 'VOTANTS', label: 'Ont voté' },
+  { value: 'NON_VOTANTS', label: 'N\'ont pas encore voté' },
+];
 
 /**
- * Liste électorale : prénom(s), nom, numéro WhatsApp et adresse e-mail de chaque membre
- * autorisé à voter. Import depuis un tableur (.xlsx, .xls, .csv). Ces contacts ne sont
- * visibles que des administrateurs et ne servent qu'au vote.
+ * Base des inscrits : chaque membre s'inscrit lui-même en ligne (plus d'import de liste).
+ * Les inscrits sont conservés et forment la base de référence des membres du Réseau.
+ * Contacts visibles des seuls administrateurs.
  */
 @Component({
   selector: 'app-voters',
-  imports: [FormsModule],
+  imports: [FormsModule, Pager],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h1>Liste électorale</h1>
-    @if (message()) { <div class="alert success" role="status">{{ message() }}</div> }
+    <div class="toolbar">
+      <h1 style="margin:0">Inscrits</h1>
+      <button class="btn secondary small" type="button" (click)="exportXlsx()" [disabled]="exporting()">
+        {{ exporting() ? 'Préparation…' : '⬇ Exporter la base (.xlsx)' }}
+      </button>
+    </div>
+    <p class="muted">Chaque membre s'inscrit lui-même ; l'inscription est valable après confirmation par le code reçu par e-mail.
+      Seuls les inscrits confirmés peuvent voter. Cette base est conservée comme base de référence des membres.</p>
     @if (error()) { <div class="alert error" role="alert">{{ error() }}</div> }
 
-    <div class="grid-2">
-      <section class="card">
-        <h2>Importer depuis un tableur</h2>
-        <p class="small muted">Colonnes attendues (1<sup>re</sup> ligne) : <strong>Prénom(s)</strong>, <strong>Nom</strong>,
-          <strong>Numéro WhatsApp</strong>, <strong>Adresse e-mail</strong>. Formats : .xlsx, .xls ou .csv.
-          Les numéros sénégalais à 9 chiffres reçoivent l'indicatif +221 ; indiquez l'indicatif pour la diaspora.
-          L'import est « tout ou rien » : en cas d'erreur, rien n'est importé et les lignes à corriger sont listées.</p>
-        <div class="field">
-          <label for="mode">Mode</label>
-          <select id="mode" name="mode" [(ngModel)]="mode">
-            <option value="REMPLACER">Remplacer toute la liste</option>
-            <option value="AJOUTER">Ajouter à la liste existante</option>
-          </select>
-        </div>
-        <div class="actions">
-          <label class="btn" style="margin:0">
-            {{ busy() ? 'Import en cours…' : 'Choisir le fichier…' }}
-            <input type="file" class="sr-only" accept=".xlsx,.xls,.csv,text/csv" (change)="importFile($event)" [disabled]="busy()">
-          </label>
-          <button class="btn link" type="button" (click)="template()">Télécharger le modèle</button>
-        </div>
-        @if (report(); as r) {
-          @if (r.success) {
-            <div class="alert success mt">{{ r.imported }} électeur(s) importé(s). Total : {{ r.totalAfter }}.</div>
-          } @else {
-            <div class="alert error mt"><strong>Aucun électeur importé.</strong> Corrigez le fichier :
-              <ul>@for (er of r.errors; track $index) { <li>@if (er.line) { Ligne {{ er.line }} : } {{ er.message }}</li> }</ul>
-            </div>
-          }
-        }
+    @if (stats(); as s) {
+      <section class="stats" aria-label="Inscriptions">
+        <div class="stat accent"><div class="value">{{ s.registered }}</div><div class="label">inscrits confirmés</div></div>
+        <div class="stat"><div class="value">{{ s.pending }}</div><div class="label">en attente de confirmation</div></div>
+        <div class="stat"><div class="value">{{ s.voted }}</div><div class="label">ont voté</div></div>
       </section>
-
-      <section class="card">
-        <h2>{{ editingId() ? 'Modifier un électeur' : 'Ajouter un électeur' }}</h2>
-        <form (ngSubmit)="save()">
-          <div class="inline-fields">
-            <div class="field"><label for="vf">Prénom(s)</label><input id="vf" name="vf" type="text" [(ngModel)]="form.firstName" required></div>
-            <div class="field"><label for="vl">Nom</label><input id="vl" name="vl" type="text" [(ngModel)]="form.lastName" required></div>
-          </div>
-          <div class="inline-fields">
-            <div class="field"><label for="vw">Numéro WhatsApp</label><input id="vw" name="vw" type="tel" [(ngModel)]="form.whatsapp" placeholder="+221 77 123 45 67"></div>
-            <div class="field"><label for="ve">Adresse e-mail</label><input id="ve" name="ve" type="email" [(ngModel)]="form.email"></div>
-          </div>
-          <div class="actions">
-            <button class="btn" type="submit" [disabled]="busy() || !form.firstName || !form.lastName">{{ editingId() ? 'Enregistrer' : 'Ajouter' }}</button>
-            @if (editingId()) { <button class="btn secondary" type="button" (click)="cancelEdit()">Annuler</button> }
-          </div>
-        </form>
-      </section>
-    </div>
+    }
 
     <section class="card">
-      <div class="actions split">
-        <h2 style="margin:0">{{ page()?.total ?? 0 }} électeur(s) inscrit(s)</h2>
-        <input type="search" [(ngModel)]="q" (ngModelChange)="search()" placeholder="Rechercher (nom, e-mail, numéro)" aria-label="Rechercher" style="max-width:320px">
+      <h2>Lien d'inscription à communiquer aux membres</h2>
+      <div class="share">
+        <code>{{ link }}</code>
+        <button class="btn small" type="button" (click)="copy()">{{ copied() ? '✓ Copié' : 'Copier' }}</button>
+      </div>
+      <p class="small muted" style="margin:.5rem 0 0">À partager sur les groupes WhatsApp du Réseau. Les inscriptions restent possibles
+        pendant le vote, sauf si vous les fermez depuis le tableau de bord.</p>
+    </section>
+
+    <section class="card">
+      <div class="toolbar">
+        <div class="chips" role="group" aria-label="Filtrer">
+          @for (f of filters; track f.value) {
+            <button type="button" class="chip" [class.active]="status() === f.value" [attr.aria-pressed]="status() === f.value"
+                    (click)="setStatus(f.value)">{{ f.label }}</button>
+          }
+        </div>
+      </div>
+      <div class="toolbar mt">
+        <input class="grow" type="search" [(ngModel)]="q" (ngModelChange)="search()" placeholder="Rechercher (nom, e-mail, numéro)" aria-label="Rechercher">
+        <select [(ngModel)]="sort" (ngModelChange)="goto(0)" aria-label="Trier" style="width:auto">
+          <option value="RECENTS">Plus récents d'abord</option>
+          <option value="NOM">Ordre alphabétique</option>
+        </select>
+        <select [(ngModel)]="size" (ngModelChange)="goto(0)" aria-label="Lignes par page" style="width:auto">
+          <option [ngValue]="25">25 par page</option>
+          <option [ngValue]="50">50 par page</option>
+          <option [ngValue]="100">100 par page</option>
+        </select>
       </div>
       <div class="table-wrap mt">
         <table>
-          <thead><tr><th>Prénom(s)</th><th>Nom</th><th>WhatsApp</th><th>E-mail</th><th>A voté</th><th></th></tr></thead>
+          <thead><tr><th>Prénom(s)</th><th>Nom</th><th>WhatsApp</th><th>E-mail</th><th>Inscrit(e) le</th><th>Inscription</th><th>A voté</th><th></th></tr></thead>
           <tbody>
             @for (v of page()?.items ?? []; track v.id) {
               <tr>
                 <td>{{ v.firstName }}</td><td>{{ v.lastName }}</td>
                 <td class="nowrap">{{ v.whatsapp ?? '—' }}</td><td>{{ v.email ?? '—' }}</td>
+                <td class="nowrap small">{{ dt(v.registeredAt) }}</td>
+                <td>@if (v.confirmed) { <span class="badge green">Confirmée</span> } @else { <span class="badge amber">En attente</span> }</td>
                 <td>@if (v.hasVoted) { <span class="badge green">Oui</span> } @else { <span class="muted">Non</span> }</td>
                 <td class="nowrap">
-                  <button class="btn link small" type="button" (click)="edit(v)">Modifier</button>
-                  <button class="btn link small" style="color:var(--red)" type="button" (click)="remove(v)">Supprimer</button>
+                  <button class="btn link small" type="button" (click)="edit(v)">Corriger</button>
+                  @if (!v.hasVoted) {
+                    <button class="btn link small" style="color:var(--red)" type="button" (click)="remove(v)">Supprimer</button>
+                  }
                 </td>
               </tr>
             } @empty {
-              <tr><td colspan="6" class="muted center">Aucun électeur.</td></tr>
+              <tr><td colspan="8" class="muted center">{{ loading() ? 'Chargement…' : 'Aucun inscrit pour ce filtre.' }}</td></tr>
             }
           </tbody>
         </table>
       </div>
       @if (page(); as p) {
-        @if (p.total > p.size) {
-          <div class="actions split mt">
-            <button class="btn secondary small" type="button" [disabled]="p.page === 0" (click)="goto(p.page - 1)">← Précédent</button>
-            <span class="small muted">Page {{ p.page + 1 }} / {{ pages(p) }}</span>
-            <button class="btn secondary small" type="button" [disabled]="p.page + 1 >= pages(p)" (click)="goto(p.page + 1)">Suivant →</button>
-          </div>
-        }
+        <app-pager [page]="p.page" [size]="p.size" [total]="p.total" (pageChange)="goto($event)" />
       }
     </section>
   `,
 })
 export class VotersPage implements OnInit {
   private readonly api = inject(Api);
+  private readonly dialog = inject(DialogService);
+  private readonly toast = inject(ToastService);
+  readonly filters = FILTERS;
   readonly page = signal<Page<VoterView> | null>(null);
-  readonly report = signal<ImportReport | null>(null);
+  readonly stats = signal<Participation | null>(null);
+  readonly status = signal<VoterStatusFilter>('TOUS');
   readonly error = signal<string | null>(null);
-  readonly message = signal<string | null>(null);
-  readonly busy = signal(false);
-  readonly editingId = signal<number | null>(null);
-  mode: 'REMPLACER' | 'AJOUTER' = 'REMPLACER';
+  readonly loading = signal(false);
+  readonly exporting = signal(false);
+  readonly copied = signal(false);
+  readonly dt = formatDateTime;
+  readonly link = `${location.origin}/inscription`;
   q = '';
-  form: VoterForm = { firstName: '', lastName: '', whatsapp: '', email: '' };
+  sort: VoterSort = 'RECENTS';
+  size = 25;
   private searchTimer?: ReturnType<typeof setTimeout>;
+  readonly currentPage = computed(() => this.page()?.page ?? 0);
 
   ngOnInit(): void {
     this.goto(0);
   }
 
-  pages(p: Page<VoterView>): number {
-    return Math.max(1, Math.ceil(p.total / p.size));
+  goto(n: number): void {
+    this.loading.set(true);
+    this.api.voters(this.q, this.status(), this.sort, n, this.size).subscribe({
+      next: p => { this.loading.set(false); this.page.set(p); },
+      error: e => { this.loading.set(false); this.error.set(errorMessage(e)); },
+    });
+    this.api.participation().subscribe({ next: s => this.stats.set(s) });
   }
 
-  goto(n: number): void {
-    this.api.voters(this.q, n).subscribe({ next: p => this.page.set(p), error: e => this.error.set(errorMessage(e)) });
+  setStatus(s: VoterStatusFilter): void {
+    this.status.set(s);
+    this.goto(0);
   }
 
   search(): void {
@@ -139,63 +149,64 @@ export class VotersPage implements OnInit {
     this.searchTimer = setTimeout(() => this.goto(0), 250);
   }
 
-  importFile(ev: Event): void {
-    const input = ev.target as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = '';
-    if (!file) return;
-    if (this.mode === 'REMPLACER' && (this.page()?.total ?? 0) > 0
-        && !confirm('Remplacer toute la liste électorale actuelle par ce fichier ?')) return;
-    this.busy.set(true);
-    this.error.set(null);
-    this.message.set(null);
-    this.report.set(null);
-    this.api.importVoters(file, this.mode).subscribe({
-      next: r => { this.busy.set(false); this.report.set(r); this.goto(0); },
-      error: e => { this.busy.set(false); this.error.set(errorMessage(e)); },
+  async copy(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(this.link);
+      this.copied.set(true);
+      setTimeout(() => this.copied.set(false), 2000);
+    } catch {
+      this.toast.info('Copie impossible : sélectionnez le lien et copiez-le manuellement.');
+    }
+  }
+
+  exportXlsx(): void {
+    this.exporting.set(true);
+    this.api.download('/api/admin/voters/export.xlsx').subscribe({
+      next: b => { this.exporting.set(false); saveBlob(b, 'base-des-inscrits.xlsx'); this.toast.success('Base des inscrits exportée.'); },
+      error: e => { this.exporting.set(false); this.toast.error(errorMessage(e)); },
     });
   }
 
-  template(): void {
-    this.api.download('/api/admin/voters/template.csv').subscribe({
-      next: b => saveBlob(b, 'modele-liste-electorale.csv'),
-      error: e => this.error.set(errorMessage(e)),
+  async edit(v: VoterView): Promise<void> {
+    const r = await this.dialog.open({
+      title: 'Corriger une inscription',
+      message: 'À utiliser pour une faute de frappe signalée par le membre. '
+        + 'Si l\'adresse e-mail change, le membre devra confirmer à nouveau son inscription.',
+      icon: '✎',
+      confirmLabel: 'Enregistrer',
+      fields: [
+        { key: 'firstName', label: 'Prénom(s)', value: v.firstName, required: true },
+        { key: 'lastName', label: 'Nom', value: v.lastName, required: true },
+        { key: 'whatsapp', label: 'Numéro WhatsApp', type: 'tel', value: v.whatsapp ?? '', required: true },
+        { key: 'email', label: 'Adresse e-mail', type: 'email', value: v.email ?? '', required: true },
+      ],
     });
-  }
-
-  edit(v: VoterView): void {
-    this.editingId.set(v.id);
-    this.form = { firstName: v.firstName, lastName: v.lastName, whatsapp: v.whatsapp ?? '', email: v.email ?? '' };
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
-
-  cancelEdit(): void {
-    this.editingId.set(null);
-    this.form = { firstName: '', lastName: '', whatsapp: '', email: '' };
-  }
-
-  save(): void {
-    this.busy.set(true);
-    this.error.set(null);
-    const id = this.editingId();
-    const body = { ...this.form, whatsapp: this.form.whatsapp || null, email: this.form.email || null };
-    const obs = id ? this.api.updateVoter(id, body) : this.api.createVoter(body);
-    obs.subscribe({
-      next: () => {
-        this.busy.set(false);
-        this.message.set(id ? 'Électeur modifié.' : 'Électeur ajouté.');
-        this.cancelEdit();
-        this.goto(this.page()?.page ?? 0);
+    if (!r) return;
+    this.api.updateVoter(v.id, r.values as Partial<VoterView>).subscribe({
+      next: u => {
+        this.toast.success(u.confirmed ? 'Inscription corrigée.' : 'Inscription corrigée : nouvelle confirmation nécessaire.');
+        this.goto(this.currentPage());
       },
-      error: e => { this.busy.set(false); this.error.set(errorMessage(e)); },
+      error: e => this.toast.error(errorMessage(e)),
     });
   }
 
-  remove(v: VoterView): void {
-    if (!confirm(`Supprimer ${v.firstName} ${v.lastName} de la liste électorale ?`)) return;
+  async remove(v: VoterView): Promise<void> {
+    const ok = await this.dialog.confirm({
+      title: 'Supprimer cette inscription ?',
+      message: 'À réserver aux doublons ou aux personnes qui ne sont pas membres du Réseau. Cette action est journalisée.',
+      details: [
+        { label: 'Nom', value: `${v.firstName} ${v.lastName}` },
+        { label: 'E-mail', value: v.email ?? '—' },
+        { label: 'WhatsApp', value: v.whatsapp ?? '—' },
+      ],
+      tone: 'danger',
+      confirmLabel: 'Supprimer',
+    });
+    if (!ok) return;
     this.api.deleteVoter(v.id).subscribe({
-      next: () => { this.message.set('Électeur supprimé.'); this.goto(this.page()?.page ?? 0); },
-      error: e => this.error.set(errorMessage(e)),
+      next: () => { this.toast.success('Inscription supprimée.'); this.goto(this.currentPage()); },
+      error: e => this.toast.error(errorMessage(e)),
     });
   }
 }

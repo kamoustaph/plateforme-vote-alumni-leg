@@ -14,6 +14,7 @@ import sn.alumnileg.vote.domain.ElectionSettings;
 import sn.alumnileg.vote.domain.ElectionStatus;
 import sn.alumnileg.vote.service.CandidateService;
 import sn.alumnileg.vote.service.ElectionService;
+import sn.alumnileg.vote.service.VoterService;
 import sn.alumnileg.vote.service.otp.OtpService;
 
 @RestController
@@ -21,17 +22,21 @@ import sn.alumnileg.vote.service.otp.OtpService;
 public class PublicController {
 
     public record ElectionInfo(String title, ElectionStatus status, Instant openingAt, Instant closingAt,
-                               Instant serverTime, String timezone, List<String> loginMethods) { }
+                               Instant serverTime, String timezone, List<String> loginMethods,
+                               boolean registrationOpen) { }
 
     private final ElectionService election;
     private final CandidateService candidates;
     private final OtpService otp;
+    private final VoterService voters;
     private final VoteProperties props;
 
-    public PublicController(ElectionService election, CandidateService candidates, OtpService otp, VoteProperties props) {
+    public PublicController(ElectionService election, CandidateService candidates, OtpService otp,
+                            VoterService voters, VoteProperties props) {
         this.election = election;
         this.candidates = candidates;
         this.otp = otp;
+        this.voters = voters;
         this.props = props;
     }
 
@@ -41,7 +46,16 @@ public class PublicController {
         ElectionSettings s = election.settings();
         Instant now = election.now();
         return new ElectionInfo(s.getTitle(), s.statusAt(now), s.getOpeningAt(), s.effectiveClosingAt(), now,
-                props.timezone(), otp.enabledIdentifierTypes());
+                props.timezone(), otp.enabledIdentifierTypes(), s.registrationAllowedAt(now));
+    }
+
+    /**
+     * Inscription en ligne obligatoire avant de voter : prénom(s), nom, numéro WhatsApp et
+     * adresse e-mail. Un code de confirmation est envoyé à l'adresse e-mail.
+     */
+    @PostMapping("/register")
+    public VoterService.RegistrationResult register(@RequestBody VoterService.VoterInput in) {
+        return voters.register(in);
     }
 
     @GetMapping("/candidates/{id}/photo")

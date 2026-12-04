@@ -5,6 +5,7 @@ import { Router, provideRouter } from '@angular/router';
 
 import { BallotContest } from '../core/models';
 import { VoterSession } from '../core/voter-session.service';
+import { DialogService } from '../shared/dialog.service';
 import { RecapPage } from './recap.page';
 
 const CONTESTS: BallotContest[] = [
@@ -51,12 +52,22 @@ describe('RecapPage', () => {
     expect(el.textContent).toContain('Elhadji Diarga DIOP');
 
     const btn = (label: string) => Array.from(el.querySelectorAll('button')).find(b => b.textContent?.includes(label))!;
+    const dialog = TestBed.inject(DialogService);
     btn('Valider définitivement').click();
     await fixture.whenStable();
-    expect(el.textContent).toContain('plus aucune modification ne sera possible');
+    expect(dialog.current()?.message).toContain('plus aucune modification ne sera possible');
+    expect(dialog.current()?.confirmLabel).toBe('Oui, envoyer mon vote');
+
+    // « Revenir » : rien n'est envoyé
+    dialog.close(null);
+    await fixture.whenStable();
+    TestBed.inject(HttpTestingController).expectNone('/api/voter/vote');
 
     const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
-    btn('Oui, envoyer').click();
+    btn('Valider définitivement').click();
+    await fixture.whenStable();
+    dialog.close({ values: {}, checked: false });
+    await new Promise(r => setTimeout(r)); // reprise après la boîte de dialogue
     const req = TestBed.inject(HttpTestingController).expectOne('/api/voter/vote');
     expect(req.request.body).toEqual({ choices: [{ contestId: 1, answer: 'CONTRE' }, { contestId: 7, candidateId: 71 }] });
     req.flush({ message: 'Votre vote a bien été enregistré.' });

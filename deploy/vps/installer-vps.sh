@@ -94,12 +94,21 @@ systemctl restart fail2ban
 
 echo "==> SSH"
 if [ -s /root/.ssh/authorized_keys ]; then
-  cat > /etc/ssh/sshd_config.d/99-vote.conf <<'CONF'
+  # sshd retient la PREMIÈRE valeur lue : « 00- » passe avant les fichiers des hébergeurs
+  # (ex. 50-cloud-init.conf qui autorise les mots de passe).
+  rm -f /etc/ssh/sshd_config.d/99-vote.conf
+  cat > /etc/ssh/sshd_config.d/00-vote.conf <<'CONF'
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin prohibit-password
 CONF
+  sshd -t
   systemctl reload ssh || systemctl reload sshd || true
+  if sshd -T | grep -qi '^passwordauthentication no'; then
+    echo "    Vérifié : connexion par mot de passe refusée."
+  else
+    echo "    ATTENTION : la connexion par mot de passe semble encore active (sshd -T)." >&2
+  fi
   echo "    Connexion par mot de passe désactivée (clé SSH uniquement)."
 else
   echo "    ATTENTION : aucune clé SSH pour root. Connexion par mot de passe laissée active."

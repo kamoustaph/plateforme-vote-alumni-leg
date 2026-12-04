@@ -5,6 +5,8 @@ import { Api } from '../core/api.service';
 import { errorMessage } from '../core/errors';
 import { CandidateView, ContestView } from '../core/models';
 import { Avatar } from '../shared/avatar';
+import { DialogService } from '../shared/dialog.service';
+import { ToastService } from '../shared/toast.service';
 
 /** Réduit la photo dans le navigateur (≤ 800 px, JPEG) avant l'envoi : rapide même en 3G. */
 export async function shrinkImage(file: File, max = 800): Promise<Blob> {
@@ -35,7 +37,6 @@ export async function shrinkImage(file: File, max = 800): Promise<Blob> {
     <p class="muted">13 scrutins conformes à l'annexe du cahier des charges (communiqué n° 3 du 3 décembre 2026).
       Poste à candidat(e) unique : bulletin Pour / Contre / Neutre ; plusieurs candidat(e)s : un seul choix.
       Photos : format carré, visage centré, même cadrage et même fond si possible.</p>
-    @if (message()) { <div class="alert success" role="status">{{ message() }}</div> }
     @if (error()) { <div class="alert error" role="alert">{{ error() }}</div> }
 
     @for (c of contests(); track c.id) {
@@ -95,9 +96,10 @@ export async function shrinkImage(file: File, max = 800): Promise<Blob> {
 })
 export class CandidatesPage implements OnInit {
   private readonly api = inject(Api);
+  private readonly dialog = inject(DialogService);
+  private readonly toast = inject(ToastService);
   readonly contests = signal<ContestView[]>([]);
   readonly error = signal<string | null>(null);
-  readonly message = signal<string | null>(null);
   readonly busy = signal(false);
   readonly editing = signal<number | null>(null);
   editFirst = '';
@@ -118,14 +120,13 @@ export class CandidatesPage implements OnInit {
 
   private done(msg: string): void {
     this.busy.set(false);
-    this.message.set(msg);
+    this.toast.success(msg);
     this.error.set(null);
     this.load();
   }
 
   private fail(e: unknown): void {
     this.busy.set(false);
-    this.message.set(null);
     this.error.set(errorMessage(e));
   }
 
@@ -155,8 +156,15 @@ export class CandidatesPage implements OnInit {
     });
   }
 
-  remove(k: CandidateView): void {
-    if (!confirm(`Retirer ${k.firstName} ${k.lastName} ?`)) return;
+  async remove(k: CandidateView): Promise<void> {
+    const ok = await this.dialog.confirm({
+      title: 'Retirer ce(tte) candidat(e) ?',
+      details: [{ label: 'Candidat(e)', value: `${k.firstName} ${k.lastName}` }],
+      message: 'Sa photo sera également supprimée. Cette action est journalisée.',
+      tone: 'danger',
+      confirmLabel: 'Retirer',
+    });
+    if (!ok) return;
     this.busy.set(true);
     this.api.deleteCandidate(k.id).subscribe({ next: () => this.done('Candidat(e) retiré(e).'), error: e => this.fail(e) });
   }

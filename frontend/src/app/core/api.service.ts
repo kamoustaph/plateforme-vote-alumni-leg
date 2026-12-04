@@ -4,7 +4,8 @@ import { Observable } from 'rxjs';
 
 import {
   AdminAccount, AuditEntry, BallotContest, CandidateView, Choice, ContestView, Dashboard, ElectionInfo,
-  ImportReport, LoginResult, OtpRequestResult, OtpVerifyResult, Page, Participation, Results, VoterView,
+  LoginResult, OtpRequestResult, OtpVerifyResult, Page, Participation, RegistrationInput, RegistrationResult,
+  Results, VoterSort, VoterStatusFilter, VoterView,
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -14,6 +15,11 @@ export class Api {
   // ------------------------------------------------------------------ Public / électeur
   election(): Observable<ElectionInfo> {
     return this.http.get<ElectionInfo>('/api/public/election');
+  }
+
+  /** Inscription en ligne : envoie un code de confirmation à l'adresse e-mail. */
+  register(input: RegistrationInput): Observable<RegistrationResult> {
+    return this.http.post<RegistrationResult>('/api/public/register', input);
   }
 
   requestCode(identifier: string): Observable<OtpRequestResult> {
@@ -55,6 +61,10 @@ export class Api {
 
   updateTitle(title: string): Observable<Dashboard> {
     return this.http.put<Dashboard>('/api/admin/election/title', { title });
+  }
+
+  setRegistrationOpen(open: boolean): Observable<Dashboard> {
+    return this.http.put<Dashboard>('/api/admin/election/registration', { open });
   }
 
   closeNow(): Observable<Dashboard> {
@@ -103,13 +113,9 @@ export class Api {
     return this.http.delete<CandidateView>(`/api/admin/candidates/${id}/photo`);
   }
 
-  voters(q: string, page: number, size = 50): Observable<Page<VoterView>> {
-    const params = new HttpParams().set('q', q).set('page', page).set('size', size);
+  voters(q: string, status: VoterStatusFilter, sort: VoterSort, page: number, size = 25): Observable<Page<VoterView>> {
+    const params = new HttpParams().set('q', q).set('status', status).set('sort', sort).set('page', page).set('size', size);
     return this.http.get<Page<VoterView>>('/api/admin/voters', { params });
-  }
-
-  createVoter(v: Partial<VoterView>): Observable<VoterView> {
-    return this.http.post<VoterView>('/api/admin/voters', v);
   }
 
   updateVoter(id: number, v: Partial<VoterView>): Observable<VoterView> {
@@ -118,12 +124,6 @@ export class Api {
 
   deleteVoter(id: number): Observable<unknown> {
     return this.http.delete(`/api/admin/voters/${id}`);
-  }
-
-  importVoters(file: File, mode: 'REMPLACER' | 'AJOUTER'): Observable<ImportReport> {
-    const form = new FormData();
-    form.append('file', file, file.name);
-    return this.http.post<ImportReport>('/api/admin/voters/import', form, { params: { mode } });
   }
 
   results(): Observable<Results> {
@@ -135,8 +135,12 @@ export class Api {
     return this.http.get(url, { responseType: 'blob' });
   }
 
-  audit(page: number, size = 50): Observable<Page<AuditEntry>> {
-    return this.http.get<Page<AuditEntry>>('/api/admin/audit', { params: { page, size } });
+  audit(page: number, size = 25, action = '', q = ''): Observable<Page<AuditEntry>> {
+    return this.http.get<Page<AuditEntry>>('/api/admin/audit', { params: { page, size, action, q } });
+  }
+
+  auditActions(): Observable<string[]> {
+    return this.http.get<string[]>('/api/admin/audit/actions');
   }
 
   accounts(): Observable<AdminAccount[]> {

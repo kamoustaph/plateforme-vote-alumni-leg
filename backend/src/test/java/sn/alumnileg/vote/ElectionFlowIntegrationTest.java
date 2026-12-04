@@ -105,8 +105,9 @@ class ElectionFlowIntegrationTest extends IntegrationTestBase {
         adminSend(admin, "POST", "/api/admin/contests/" + contestId(SG) + "/candidates",
                 "{\"firstName\":\"Intrus\",\"lastName\":\"X\"}")
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ELECTION_LOCKED"));
-        adminSend(admin, "POST", "/api/admin/voters", "{\"firstName\":\"A\",\"lastName\":\"B\",\"email\":\"z@z.sn\"}")
-                .andExpect(status().isConflict());
+        adminSend(admin, "PUT", "/api/admin/voters/" + voterIdByEmail("electeur1@test.sn"),
+                "{\"firstName\":\"A\",\"lastName\":\"B\",\"whatsapp\":\"77 000 00 01\",\"email\":\"z@z.sn\"}")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ELECTION_LOCKED"));
 
         // 10 électeurs votent
         for (int i = 0; i < 10; i++) {
@@ -230,7 +231,7 @@ class ElectionFlowIntegrationTest extends IntegrationTestBase {
         // Journal des actions des administrateurs
         MvcResult audit = adminGet(admin, "/api/admin/audit?size=200").andExpect(status().isOk()).andReturn();
         List<String> actions = read(audit, "$.items[*].action");
-        assertThat(actions).contains("CONNEXION", "LISTE_ELECTORALE_IMPORTEE", "PROGRAMMATION",
+        assertThat(actions).contains("CONNEXION", "INSCRIPTION_CONFIRMEE", "PROGRAMMATION",
                 "CLOTURE_MANUELLE", "URNE_SCELLEE", "EXPORT_PDF", "EXPORT_TABLEUR");
         // Le journal ne contient aucune information sur le contenu des votes ni sur les électeurs votants
         assertThat(json(audit)).doesNotContain("electeur1@").doesNotContain("NDOUR");
@@ -343,16 +344,20 @@ class ElectionFlowIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    @DisplayName("Programmation : dates cohérentes et paramétrage complet exigés")
+    @DisplayName("Programmation : dates cohérentes et paramétrage complet exigés (pas d'inscrits requis)")
     void scheduleValidation() throws Exception {
         String admin = adminToken();
         String now = clock.instant().toString();
         String later = clock.instant().plus(Duration.ofHours(2)).toString();
-        // liste électorale vide
+        // Un poste sans candidat(e) bloque la programmation
+        jdbc.update("INSERT INTO contest (title, sector, display_order) VALUES ('Poste vide', NULL, 99)");
         adminSend(admin, "PUT", "/api/admin/election/schedule", "{\"openingAt\":\"" + now + "\",\"closingAt\":\"" + later + "\"}")
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONFIGURATION_INCOMPLETE"))
-                .andExpect(jsonPath("$.message").value(containsString("liste électorale est vide")));
-        importVoters(admin, 1);
+                .andExpect(jsonPath("$.message").value(containsString("Poste vide")));
+        jdbc.update("DELETE FROM contest WHERE title = 'Poste vide'");
+        // Aucun inscrit : simple point d'attention, la programmation reste possible
+        adminGet(admin, "/api/admin/election").andExpect(jsonPath("$.problems", hasSize(0)))
+                .andExpect(jsonPath("$.warnings", hasItem(containsString("Aucun inscrit confirmé"))));
         adminSend(admin, "PUT", "/api/admin/election/schedule", "{\"openingAt\":\"" + later + "\",\"closingAt\":\"" + now + "\"}")
                 .andExpect(status().isBadRequest());
         adminSend(admin, "PUT", "/api/admin/election/schedule", "{\"openingAt\":\"" + now + "\",\"closingAt\":\"" + later + "\"}")

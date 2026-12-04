@@ -14,7 +14,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 ROOT = Path(__file__).resolve().parent.parent
-URL = sys.argv[1] if len(sys.argv) > 1 else "https://vote.alumni-leg.sn"
+URL = sys.argv[1] if len(sys.argv) > 1 else "https://vote.alumni-leg-diourbel.org"
 NAVY, BLUE, RED, GREEN, SKY = (HexColor(c) for c in ("#002060", "#012c82", "#d01018", "#007038", "#e8f1f8"))
 
 FONTS = "/usr/share/fonts/truetype/dejavu/"
@@ -51,15 +51,18 @@ steps = [
     ("1. Ouvrez la plateforme", f"Depuis votre téléphone ou un ordinateur : <b>{URL}</b> "
      "(adresse sécurisée en https). La page d’accueil indique la date et les heures d’ouverture et de clôture "
      "(heure de Dakar)."),
-    ("2. Identifiez-vous", "Touchez <b>Voter</b>, puis saisissez l’<b>adresse e-mail</b> ou le <b>numéro WhatsApp</b> "
-     "sous lequel vous êtes inscrit(e) sur la liste électorale. Diaspora : indiquez l’indicatif (ex. +33…)."),
-    ("3. Saisissez votre code personnel", "Vous recevez un code à 6 chiffres, valable 10 minutes et utilisable une seule fois. "
+    ("2. Inscrivez-vous (obligatoire)", f"Une seule fois, avant ou pendant le vote : <b>{URL}/inscription</b> "
+     "(bouton « S’inscrire »). Saisissez prénom(s), nom, numéro WhatsApp et adresse e-mail, puis le "
+     "<b>code de confirmation</b> reçu par e-mail. Inscrit(e) pendant le vote, vous accédez directement à vos bulletins."),
+    ("3. Identifiez-vous pour voter", "À l’ouverture, touchez <b>Voter</b>, puis saisissez l’<b>adresse e-mail</b> "
+     "de votre inscription. Diaspora : pour le numéro, indiquez l’indicatif (ex. +33…)."),
+    ("4. Saisissez votre code personnel", "Vous recevez un code à 6 chiffres, valable 10 minutes et utilisable une seule fois. "
      "Pensez à vérifier vos courriers indésirables. <b>Ne le communiquez à personne.</b>"),
-    ("4. Votez pour les 13 postes", "Un bulletin par poste, vice-présidences comprises. Chaque candidat(e) apparaît avec sa photo. "
+    ("5. Votez pour les 13 postes", "Un bulletin par poste, vice-présidences comprises. Chaque candidat(e) apparaît avec sa photo. "
      "<b>Plusieurs candidat(e)s</b> : choisissez-en un(e) seul(e). <b>Candidat(e) unique</b> : choisissez "
      "<b>Pour</b>, <b>Contre</b> ou <b>Neutre</b>."),
-    ("5. Vérifiez le récapitulatif", "Tous vos choix sont résumés. Touchez <b>Modifier</b> pour corriger un choix."),
-    ("6. Validez définitivement", "Touchez <b>Valider définitivement mon vote</b> puis confirmez. Le message "
+    ("6. Vérifiez le récapitulatif", "Tous vos choix sont résumés. Touchez <b>Modifier</b> pour corriger un choix."),
+    ("7. Validez définitivement", "Touchez <b>Valider définitivement mon vote</b> puis confirmez. Le message "
      "« Votre vote a bien été enregistré » s’affiche. <b>Après validation, plus aucune modification n’est possible.</b>"),
 ]
 rows = [[Paragraph(t, step_title), Paragraph(d, body)] for t, d in steps]

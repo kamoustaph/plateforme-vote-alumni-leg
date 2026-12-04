@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.*;
 import sn.alumnileg.vote.domain.AuditLogEntry;
 import sn.alumnileg.vote.repository.AuditLogRepository;
 
-/** Journal des actions des administrateurs (lecture seule). */
+/** Journal des actions (lecture seule), paginé et filtrable. */
 @RestController
 @RequestMapping("/api/admin/audit")
 public class AdminAuditController {
@@ -26,10 +26,20 @@ public class AdminAuditController {
     }
 
     @GetMapping
-    public PageView list(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
-        Page<AuditLogEntry> p = repo.findAllByOrderByAtDescIdDesc(PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 200)));
+    public PageView list(@RequestParam(defaultValue = "0") int page,
+                         @RequestParam(defaultValue = "25") int size,
+                         @RequestParam(defaultValue = "") String action,
+                         @RequestParam(defaultValue = "") String q) {
+        Page<AuditLogEntry> p = repo.search(action.trim(), q.trim(),
+                PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 200)));
         return new PageView(p.getContent().stream()
                 .map(e -> new Entry(e.getId(), e.getAt(), e.getActor(), e.getAction(), e.getDetails(), e.getIpAddress()))
                 .toList(), p.getTotalElements(), p.getNumber(), p.getSize());
+    }
+
+    /** Types d'actions présents dans le journal (pour le filtre). */
+    @GetMapping("/actions")
+    public List<String> actions() {
+        return repo.distinctActions();
     }
 }

@@ -13,7 +13,7 @@ import { BrandHeader } from '../shared/brand-header';
     <app-brand-header />
     <main class="container center">
       <div class="card" style="margin-top:2rem;border-top:5px solid var(--green)">
-        <div style="font-size:3rem;line-height:1;color:var(--green)" aria-hidden="true">✓</div>
+        <svg class="check-anim" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="39"/><path d="M25 43 l12 12 l22 -24"/></svg>
         @if (deja()) {
           <h1>Vous avez déjà voté</h1>
           <p>Votre vote avait déjà été enregistré. Il ne peut plus être modifié.</p>

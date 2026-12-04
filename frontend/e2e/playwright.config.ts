@@ -19,6 +19,8 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${WEB_PORT}`,
     locale: 'fr-FR',
     timezoneId: 'Europe/Paris', // fuseau différent de Dakar : l'affichage doit rester à l'heure de Dakar
+    // Captures nettes pour la documentation : animations désactivées pendant les tests
+    contextOptions: { reducedMotion: 'reduce' },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     launchOptions: chrome ? { executablePath: chrome } : {},

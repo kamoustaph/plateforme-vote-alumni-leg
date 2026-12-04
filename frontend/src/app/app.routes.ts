@@ -6,6 +6,11 @@ import { HomePage } from './voter/home.page';
 export const routes: Routes = [
   { path: '', component: HomePage, title: 'Vote — Réseau des Alumni du LEG' },
   {
+    path: 'inscription',
+    loadComponent: () => import('./voter/register.page').then(m => m.RegisterPage),
+    title: 'Inscription — Vote',
+  },
+  {
     path: 'connexion',
     loadComponent: () => import('./voter/login.page').then(m => m.LoginPage),
     title: 'Identification — Vote',

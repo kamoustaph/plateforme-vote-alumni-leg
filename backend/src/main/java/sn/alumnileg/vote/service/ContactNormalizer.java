@@ -42,7 +42,7 @@ public final class ContactNormalizer {
         } else {
             throw ApiException.badRequest("INVALID_PHONE",
                     "Numéro WhatsApp invalide : " + raw.trim()
-                            + " (indiquez l'indicatif pays pour les numéros hors Sénégal, ex. +33...)");
+                            + " (hors Sénégal, commencez par + et l'indicatif, ex. +33 7 12 34 56 78)");
         }
         if (result.length() < 9 || result.length() > 16) {
             throw ApiException.badRequest("INVALID_PHONE", "Numéro WhatsApp invalide : " + raw.trim());

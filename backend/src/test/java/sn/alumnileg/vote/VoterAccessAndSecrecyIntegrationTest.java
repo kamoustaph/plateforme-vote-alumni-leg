@@ -42,7 +42,7 @@ class VoterAccessAndSecrecyIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
-    @DisplayName("Code à usage unique : liste électorale vérifiée, message générique, essais limités, expiration")
+    @DisplayName("Code à usage unique : inscription vérifiée, message générique, essais limités, expiration")
     void otpRules() throws Exception {
         String admin = adminToken();
         importVoters(admin, 2);
@@ -50,7 +50,7 @@ class VoterAccessAndSecrecyIntegrationTest extends IntegrationTestBase {
 
         // Contact absent de la liste : même réponse, aucun envoi
         requestCode("inconnu@test.sn").andExpect(status().isOk())
-                .andExpect(jsonPath("$.message").value(containsString("Si ce contact figure sur la liste électorale")));
+                .andExpect(jsonPath("$.message").value(containsString("Si ce contact correspond à une inscription")));
         verify("inconnu@test.sn", "123456").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_CODE"));
         requestCode("pas-un-email@").andExpect(status().isBadRequest());
 
@@ -106,10 +106,12 @@ class VoterAccessAndSecrecyIntegrationTest extends IntegrationTestBase {
         List<String> ballotColumns = jdbc.queryForList(
                 "SELECT column_name FROM information_schema.columns WHERE table_name = 'ballot' ORDER BY column_name", String.class);
         assertThat(ballotColumns).containsExactly("answer", "candidate_id", "contest_id", "id");
-        // La table des électeurs ne contient ni choix ni heure de vote
+        // La table des électeurs ne contient ni choix ni heure de vote (seulement les dates
+        // d'inscription et de confirmation, fixées avant le vote et jamais modifiées par lui)
         List<String> voterColumns = jdbc.queryForList(
                 "SELECT column_name FROM information_schema.columns WHERE table_name = 'voter' ORDER BY column_name", String.class);
-        assertThat(voterColumns).containsExactly("email", "first_name", "has_voted", "id", "last_name", "whatsapp");
+        assertThat(voterColumns).containsExactly("confirmed_at", "email", "first_name", "has_voted", "id", "last_name",
+                "registered_at", "whatsapp");
         // Aucune clé étrangère de ballot vers voter
         Long fk = jdbc.queryForObject("""
                 SELECT count(*) FROM information_schema.table_constraints tc

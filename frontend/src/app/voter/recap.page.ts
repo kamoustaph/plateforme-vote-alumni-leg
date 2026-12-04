@@ -7,6 +7,7 @@ import { BallotCandidate, BallotContest } from '../core/models';
 import { VoterSession } from '../core/voter-session.service';
 import { Avatar } from '../shared/avatar';
 import { BrandHeader } from '../shared/brand-header';
+import { DialogService } from '../shared/dialog.service';
 
 /**
  * Récapitulatif : résume tous les choix et permet de les corriger avant l'envoi.
@@ -56,18 +57,11 @@ import { BrandHeader } from '../shared/brand-header';
 
       @if (!session.complete()) {
         <div class="alert warning">Faites un choix pour chacun des {{ session.contests().length }} postes avant de valider.</div>
-      } @else if (!confirming()) {
-        <button class="btn success block" type="button" (click)="confirming.set(true)">Valider définitivement mon vote</button>
       } @else {
-        <div class="card" style="border:2px solid var(--green)" role="alertdialog" aria-labelledby="confirm-title">
-          <h2 id="confirm-title">Confirmer l'envoi ?</h2>
-          <p>Après validation, <strong>plus aucune modification ne sera possible</strong>.</p>
-          <div class="actions">
-            <button class="btn success" type="button" (click)="submit()" [disabled]="busy()">
-              {{ busy() ? 'Envoi en cours…' : 'Oui, envoyer mon vote' }}
-            </button>
-            <button class="btn secondary" type="button" (click)="confirming.set(false)" [disabled]="busy()">Revenir</button>
-          </div>
+        <div class="sticky-actions">
+          <button class="btn success block" type="button" (click)="validate()" [disabled]="busy()">
+            {{ busy() ? 'Envoi en cours…' : 'Valider définitivement mon vote' }}
+          </button>
         </div>
       }
     </main>
@@ -77,7 +71,7 @@ export class RecapPage implements OnInit {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
   readonly session = inject(VoterSession);
-  readonly confirming = signal(false);
+  private readonly dialog = inject(DialogService);
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
 
@@ -100,6 +94,20 @@ export class RecapPage implements OnInit {
     return a === 'POUR' ? 'Pour' : a === 'CONTRE' ? 'Contre' : a === 'NEUTRE' ? 'Neutre' : '';
   }
 
+  /** Boîte de dialogue de confirmation avant l'envoi définitif. */
+  async validate(): Promise<void> {
+    const ok = await this.dialog.confirm({
+      title: 'Confirmer l\'envoi de votre vote ?',
+      message: `Vous avez fait un choix pour les ${this.session.contests().length} postes.\n`
+        + 'Après validation, plus aucune modification ne sera possible.',
+      tone: 'success',
+      icon: '🗳',
+      confirmLabel: 'Oui, envoyer mon vote',
+      cancelLabel: 'Revenir',
+    });
+    if (ok) this.submit();
+  }
+
   submit(): void {
     this.busy.set(true);
     this.error.set(null);
@@ -115,7 +123,6 @@ export class RecapPage implements OnInit {
           this.router.navigate(['/confirmation'], { queryParams: { deja: 1 }, replaceUrl: true });
           return;
         }
-        this.confirming.set(false);
         this.error.set(errorMessage(e));
       },
     });

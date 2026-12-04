@@ -15,7 +15,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -51,7 +50,8 @@ public abstract class IntegrationTestBase {
         jdbc.execute("DELETE FROM admin_user WHERE username <> 'admin'");
         jdbc.execute("UPDATE admin_user SET failed_attempts = 0, locked_until = NULL, active = TRUE");
         jdbc.execute("UPDATE election_settings SET opening_at = NULL, closing_at = NULL, closed_manually_at = NULL, "
-                + "closed_by = NULL, sealed_at = NULL, opening_logged_at = NULL, title = 'Élection des membres du Bureau central'");
+                + "closed_by = NULL, sealed_at = NULL, opening_logged_at = NULL, registration_open = TRUE, "
+                + "title = 'Élection des membres du Bureau central'");
         jdbc.execute("UPDATE candidate SET photo = NULL, photo_content_type = NULL, photo_version = 0");
         rateLimiter.clear();
         otpSender.clear();
@@ -89,17 +89,34 @@ public abstract class IntegrationTestBase {
         return mvc.perform(b);
     }
 
-    /** Importe {@code n} électeurs fictifs : electeur1@test.sn ... (numéros 77 000 00 01 ...). */
-    protected void importVoters(String token, int n) throws Exception {
-        StringBuilder csv = new StringBuilder("Prénom(s);Nom;Numéro WhatsApp;Adresse e-mail\n");
+    /**
+     * Inscrit {@code n} électeurs fictifs par le parcours public (inscription + code de confirmation) :
+     * electeur1@test.sn ... (numéros 77 000 00 01 ...). Le jeton administrateur n'est pas utilisé
+     * (les membres s'inscrivent eux-mêmes) ; il est conservé pour la lisibilité des tests.
+     */
+    protected void importVoters(String unusedAdminToken, int n) throws Exception {
         for (int i = 1; i <= n; i++) {
-            csv.append("Électeur ").append(i).append(";TEST;77 000 00 ").append(String.format("%02d", i))
-                    .append(";electeur").append(i).append("@test.sn\n");
+            registerAndConfirm("Électeur " + i, "TEST", "77 000 00 " + String.format("%02d", i), "electeur" + i + "@test.sn");
         }
-        MockMultipartFile f = new MockMultipartFile("file", "liste.csv", "text/csv", csv.toString().getBytes(StandardCharsets.UTF_8));
-        mvc.perform(multipart("/api/admin/voters/import").file(f).param("mode", "REMPLACER")
-                        .header("Authorization", "Bearer " + token))
-                .andExpect(status().isOk());
+        rateLimiter.clear();
+    }
+
+    protected ResultActions register(String first, String last, String phone, String email) throws Exception {
+        return mvc.perform(post("/api/public/register").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"firstName\":\"" + first + "\",\"lastName\":\"" + last + "\",\"whatsapp\":"
+                        + (phone == null ? "null" : "\"" + phone + "\"") + ",\"email\":"
+                        + (email == null ? "null" : "\"" + email + "\"") + "}"));
+    }
+
+    protected ResultActions confirm(String email, String code) throws Exception {
+        return mvc.perform(post("/api/voter/otp/verify").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"identifier\":\"" + email + "\",\"code\":\"" + code + "\"}"));
+    }
+
+    /** Inscription complète (formulaire + code reçu). Retourne la réponse de la confirmation. */
+    protected MvcResult registerAndConfirm(String first, String last, String phone, String email) throws Exception {
+        register(first, last, phone, email).andExpect(status().isOk());
+        return confirm(email, otpSender.lastCode(voterIdByEmail(email))).andExpect(status().isOk()).andReturn();
     }
 
     protected void scheduleAndOpen(String token) throws Exception {

@@ -19,7 +19,9 @@ public class AdminElectionController {
     public record Dashboard(String title, ElectionStatus status, Instant openingAt, Instant closingAt,
                             Instant closedManuallyAt, String closedBy, Instant serverTime,
                             ResultsService.Participation participation,
-                            List<String> problems, List<String> warnings) { }
+                            List<String> problems, List<String> warnings, boolean registrationOpen) { }
+
+    public record RegistrationRequest(boolean open) { }
 
     public record ScheduleRequest(Instant openingAt, Instant closingAt) { }
 
@@ -47,7 +49,15 @@ public class AdminElectionController {
         return new Dashboard(s.getTitle(), st, s.getOpeningAt(), s.getClosingAt(), s.getClosedManuallyAt(),
                 s.getClosedBy(), election.now(), results.participation(),
                 prep ? election.configurationProblems() : List.of(),
-                prep ? election.configurationWarnings() : List.of());
+                prep ? election.configurationWarnings() : List.of(),
+                s.registrationAllowedAt(election.now()));
+    }
+
+    /** Ouvre ou ferme les inscriptions en ligne. */
+    @PutMapping("/registration")
+    public Dashboard registration(@RequestBody RegistrationRequest req) {
+        election.setRegistrationOpen(req.open(), CurrentUser.adminUsername());
+        return dashboard();
     }
 
     @GetMapping("/participation")

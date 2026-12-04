@@ -8,8 +8,8 @@ import { VoterSession } from '../core/voter-session.service';
 import { BrandHeader } from '../shared/brand-header';
 
 /**
- * Accès : l'électeur s'identifie, la plateforme vérifie qu'il figure sur la liste
- * électorale et lui envoie un code personnel à usage unique.
+ * Accès au vote : l'inscrit s'identifie, la plateforme vérifie son inscription
+ * et lui envoie un code personnel à usage unique.
  */
 @Component({
   selector: 'app-login',
@@ -37,7 +37,7 @@ import { BrandHeader } from '../shared/brand-header';
             <input id="identifier" name="identifier" type="text" [(ngModel)]="identifier" required
                    autocomplete="username" inputmode="email" autocapitalize="off" spellcheck="false"
                    [placeholder]="placeholder()">
-            <p class="hint">Utilisez le contact sous lequel vous êtes inscrit(e) sur la liste électorale. Numéro WhatsApp : indiquez l'indicatif si vous êtes hors du Sénégal (ex. +33…).</p>
+            <p class="hint">Utilisez le contact donné lors de votre inscription. Numéro WhatsApp : indiquez l'indicatif si vous êtes hors du Sénégal (ex. +33…).</p>
           </div>
           <button class="btn block" type="submit" [disabled]="busy() || !identifier.trim()">
             {{ busy() ? 'Envoi en cours…' : 'Recevoir mon code' }}
@@ -62,6 +62,9 @@ import { BrandHeader } from '../shared/brand-header';
           </div>
         </form>
       }
+      @if (!alreadyVoted()) {
+        <p class="center small">Pas encore inscrit(e) ? <a routerLink="/inscription">S'inscrire</a> — l'inscription est obligatoire pour voter.</p>
+      }
       <p class="center"><a routerLink="/">Retour aux consignes</a></p>
     </main>
   `,
@@ -72,6 +75,8 @@ export class LoginPage implements OnInit, OnDestroy {
   private readonly router = inject(Router);
 
   readonly expire = input<string | undefined>();
+  /** Contact prérempli (ex. après « déjà inscrit(e) » sur la page d'inscription). */
+  readonly id = input<string | undefined>();
   readonly step = signal<'identifier' | 'code'>('identifier');
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
@@ -92,6 +97,7 @@ export class LoginPage implements OnInit, OnDestroy {
     this.methods().includes('email') ? 'prenom.nom@exemple.com' : '+221 77 123 45 67');
 
   ngOnInit(): void {
+    if (this.id()) this.identifier = this.id()!;
     this.api.election().subscribe({
       next: i => {
         this.methods.set(i.loginMethods);
