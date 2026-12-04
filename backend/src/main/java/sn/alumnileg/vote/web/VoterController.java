@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.*;
 
 import sn.alumnileg.vote.security.CurrentUser;
 import sn.alumnileg.vote.service.VotingService;
+import sn.alumnileg.vote.service.otp.OtpService;
 
 @RestController
 @RequestMapping("/api/voter")

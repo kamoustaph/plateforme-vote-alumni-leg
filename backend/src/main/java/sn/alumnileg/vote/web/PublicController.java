@@ -14,6 +14,7 @@ import sn.alumnileg.vote.domain.ElectionSettings;
 import sn.alumnileg.vote.domain.ElectionStatus;
 import sn.alumnileg.vote.service.CandidateService;
 import sn.alumnileg.vote.service.ElectionService;
+import sn.alumnileg.vote.service.otp.OtpService;
 
 @RestController
 @RequestMapping("/api/public")
