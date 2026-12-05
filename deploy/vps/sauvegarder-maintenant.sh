@@ -3,4 +3,5 @@
 set -euo pipefail
 cd /opt/vote
 docker compose exec -T backup /usr/local/bin/backup.sh once
-ls -lh sauvegardes | tail -3
+echo "Dernières sauvegardes :"
+find sauvegardes -maxdepth 1 -type f -printf '%TY-%Tm-%Td %TH:%TM  %s octets  %f\n' | sort | tail -3
