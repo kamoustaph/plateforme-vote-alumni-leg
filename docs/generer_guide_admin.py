@@ -2,6 +2,7 @@
 
 Usage : python3 docs/generer_guide_admin.py
 """
+import os
 from pathlib import Path
 
 from reportlab.lib.colors import HexColor, white
@@ -14,7 +15,8 @@ from reportlab.platypus import (CondPageBreak, Image, KeepTogether, PageBreak, P
                                 SimpleDocTemplate, Spacer, Table, TableStyle)
 
 ROOT = Path(__file__).resolve().parent.parent
-IMG = Path("/tmp/guide")
+# Captures d'écran du vote d'essai (dossier docs/captures, ou GUIDE_CAPTURES=...)
+IMG = Path(os.environ.get("GUIDE_CAPTURES", ROOT / "docs" / "captures"))
 URL = "https://vote.alumni-leg-diourbel.org"
 NAVY, BLUE, RED, GREEN, SKY = (HexColor(c) for c in ("#002060", "#012c82", "#d01018", "#007038", "#e8f1f8"))
 MUTED, LINE, YELLOW_BG = HexColor("#5b6785"), HexColor("#d8e1ee"), HexColor("#fff8d6")

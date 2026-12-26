@@ -3,9 +3,9 @@
 FROM node:22-alpine AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit --no-fund
 COPY . .
-RUN npx ng build --configuration production
+RUN npm run build -- --configuration production
 
 # ---- Caddy : HTTPS automatique (Let's Encrypt), fichiers statiques et proxy /api ----
 FROM caddy:2-alpine

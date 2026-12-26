@@ -14,6 +14,16 @@ import { ToastService } from '../shared/toast.service';
 
 type Step = 'form' | 'code' | 'done';
 
+/** Contrôle simple d'une adresse e-mail (le serveur fait la vérification complète). */
+export function looksLikeEmail(value: string): boolean {
+  const v = value.trim();
+  const at = v.indexOf('@');
+  if (at < 1 || at !== v.lastIndexOf('@') || v.split('').some(c => c.trim() === '')) return false;
+  const domain = v.slice(at + 1);
+  const dot = domain.lastIndexOf('.');
+  return dot > 0 && dot < domain.length - 1;
+}
+
 /**
  * Inscription obligatoire avant de voter : 1. informations, 2. code reçu par e-mail,
  * 3. inscription confirmée, puis accès direct au vote (s'il est ouvert).
@@ -175,7 +185,7 @@ export class RegisterPage implements OnInit, OnDestroy {
 
   valid(): boolean {
     const f = this.form;
-    return !!(f.firstName.trim() && f.lastName.trim() && f.whatsapp.trim() && /\S+@\S+\.\S+/.test(f.email) && this.member);
+    return !!(f.firstName.trim() && f.lastName.trim() && f.whatsapp.trim() && looksLikeEmail(f.email) && this.member);
   }
 
   submit(): void {

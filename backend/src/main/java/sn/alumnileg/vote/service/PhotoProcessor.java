@@ -22,13 +22,13 @@ public final class PhotoProcessor {
 
     public static final int SIZE = 400;
     public static final int MAX_OUTPUT_BYTES = 300 * 1024;
-    public static final int MAX_INPUT_BYTES = 10 * 1024 * 1024;
+    public static final int MAX_INPUT_BYTES = 7 * 1024 * 1024;
 
     private PhotoProcessor() { }
 
     public static byte[] toSquareJpeg(byte[] input) {
         if (input == null || input.length == 0) throw ApiException.badRequest("INVALID_PHOTO", "Photo manquante.");
-        if (input.length > MAX_INPUT_BYTES) throw ApiException.badRequest("INVALID_PHOTO", "Photo trop volumineuse (10 Mo maximum).");
+        if (input.length > MAX_INPUT_BYTES) throw ApiException.badRequest("INVALID_PHOTO", "Photo trop volumineuse (7 Mo maximum).");
         BufferedImage src;
         try {
             src = ImageIO.read(new ByteArrayInputStream(input));

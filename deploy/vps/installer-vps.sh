@@ -16,15 +16,15 @@
 # =====================================================================
 set -euo pipefail
 
-[ "$(id -u)" -eq 0 ] || { echo "Lancer ce script en root (sudo)."; exit 1; }
+[[ "$(id -u)" -eq 0 ]] || { echo "Lancer ce script en root (sudo)."; exit 1; }
 
 DOMAINE="${DOMAINE:-}"
 EMAIL="${EMAIL:-}"
 REGISTRE="${REGISTRE:-}"
 UTILISATEUR="${UTILISATEUR:-vote}"
-[ -n "$DOMAINE" ] || read -rp "Adresse de la plateforme (ex. vote.alumni-leg.sn) : " DOMAINE
-[ -n "$EMAIL" ] || read -rp "E-mail du Comité (certificat HTTPS) : " EMAIL
-[ -n "$REGISTRE" ] || read -rp "Registre des images (ex. ghcr.io/mon-compte) : " REGISTRE
+[[ -n "$DOMAINE" ]] || read -rp "Adresse de la plateforme (ex. vote.alumni-leg.sn) : " DOMAINE
+[[ -n "$EMAIL" ]] || read -rp "E-mail du Comité (certificat HTTPS) : " EMAIL
+[[ -n "$REGISTRE" ]] || read -rp "Registre des images (ex. ghcr.io/mon-compte) : " REGISTRE
 REGISTRE=$(echo "$REGISTRE" | tr '[:upper:]' '[:lower:]')
 
 echo "==> Mises à jour du système"
@@ -46,7 +46,7 @@ if ! command -v docker >/dev/null; then
   # shellcheck source=/dev/null
   . /etc/os-release
   install -m 0755 -d /etc/apt/keyrings
-  curl -fsSL "https://download.docker.com/linux/${ID}/gpg" -o /etc/apt/keyrings/docker.asc
+  curl --proto "=https" --tlsv1.2 -fsSL "https://download.docker.com/linux/${ID}/gpg" -o /etc/apt/keyrings/docker.asc
   chmod a+r /etc/apt/keyrings/docker.asc
   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${ID} ${VERSION_CODENAME} stable" \
     > /etc/apt/sources.list.d/docker.list
@@ -67,7 +67,7 @@ fi
 usermod -aG docker "$UTILISATEUR"
 install -d -m 700 -o "$UTILISATEUR" -g "$UTILISATEUR" "/home/$UTILISATEUR/.ssh"
 touch "/home/$UTILISATEUR/.ssh/authorized_keys"
-if [ -s /root/.ssh/authorized_keys ]; then
+if [[ -s /root/.ssh/authorized_keys ]]; then
   cat /root/.ssh/authorized_keys >> "/home/$UTILISATEUR/.ssh/authorized_keys"
   sort -u -o "/home/$UTILISATEUR/.ssh/authorized_keys" "/home/$UTILISATEUR/.ssh/authorized_keys"
 fi
@@ -94,7 +94,7 @@ systemctl enable --now fail2ban
 systemctl restart fail2ban
 
 echo "==> SSH"
-if [ -s /root/.ssh/authorized_keys ]; then
+if [[ -s /root/.ssh/authorized_keys ]]; then
   # sshd retient la PREMIÈRE valeur lue : « 00- » passe avant les fichiers des hébergeurs
   # (ex. 50-cloud-init.conf qui autorise les mots de passe).
   rm -f /etc/ssh/sshd_config.d/99-vote.conf
@@ -118,7 +118,7 @@ fi
 
 echo "==> Dossier /opt/vote"
 install -d -m 750 -o "$UTILISATEUR" -g "$UTILISATEUR" /opt/vote /opt/vote/sauvegardes /opt/vote/rclone
-if [ ! -f /opt/vote/.env ]; then
+if [[ ! -f /opt/vote/.env ]]; then
   ADMIN_MDP="Vote$(openssl rand -hex 6)"
   cat > /opt/vote/.env <<ENV
 REGISTRY=$REGISTRE
@@ -153,7 +153,7 @@ else
   echo "    /opt/vote/.env existe déjà : conservé."
 fi
 
-IP=$(curl -fsS4 https://api.ipify.org || hostname -I | awk '{print $1}')
+IP=$(curl --proto "=https" -fsS4 https://api.ipify.org || hostname -I | awk '{print $1}')
 cat <<FIN
 
 ==========================================================================

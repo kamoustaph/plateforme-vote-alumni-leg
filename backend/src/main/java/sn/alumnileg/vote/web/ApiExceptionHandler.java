@@ -41,7 +41,7 @@ public class ApiExceptionHandler {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ErrorBody> tooLarge(Exception e) {
         return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
-                .body(new ErrorBody("TOO_LARGE", "Fichier trop volumineux (10 Mo maximum)."));
+                .body(new ErrorBody("TOO_LARGE", "Fichier trop volumineux (7 Mo maximum)."));
     }
 
     @ExceptionHandler({NoResourceFoundException.class})

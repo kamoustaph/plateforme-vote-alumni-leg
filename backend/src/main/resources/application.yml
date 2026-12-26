@@ -32,8 +32,9 @@ spring:
     enabled: true
   servlet:
     multipart:
-      max-file-size: 10MB
-      max-request-size: 11MB
+      # Photos réduites à 800 px dans le navigateur avant l'envoi : quelques centaines de Ko en pratique
+      max-file-size: 7MB
+      max-request-size: 8MB
   mail:
     host: ${SMTP_HOST:}
     port: ${SMTP_PORT:587}
