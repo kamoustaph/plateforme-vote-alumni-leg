@@ -9,7 +9,7 @@ RUN --mount=type=cache,target=/root/.m2 mvn -B -q package -DskipTests \
  && java -Djarmode=tools -jar target/vote-backend.jar extract --layers --launcher --destination target/extracted
 
 # ---- Exécution ----
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 RUN apk add --no-cache wget tzdata \
  && addgroup -S app && adduser -S -G app app
 ENV TZ=Africa/Dakar \
