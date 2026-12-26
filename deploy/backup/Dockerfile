@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM postgres:16-alpine
+FROM postgres:19-alpine
 RUN apk add --no-cache rclone tzdata
 ENV TZ=Africa/Dakar HOME=/tmp
 COPY --chmod=755 backup.sh /usr/local/bin/backup.sh
