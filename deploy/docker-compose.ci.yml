@@ -1,0 +1,6 @@
+# Test de démarrage de la pile dans le CI uniquement (jamais sur le VPS) :
+# les ports 80/443 de la machine GitHub peuvent être déjà occupés, Caddy est publié sur 8088.
+services:
+  web:
+    ports: !override
+      - "8088:80"
