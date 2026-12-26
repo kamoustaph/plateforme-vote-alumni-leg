@@ -13,3 +13,6 @@ deploy/rclone/
 
 .idea/
 *.iml
+
+# Rapports de couverture
+frontend/coverage/

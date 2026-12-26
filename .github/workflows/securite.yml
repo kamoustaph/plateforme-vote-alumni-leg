@@ -1,0 +1,140 @@
+name: Sécurité
+
+# Analyse de sécurité avec Trivy :
+#   1. les 3 images Docker (paquets du système et bibliothèques embarquées) ;
+#   2. le dépôt : dépendances Maven et npm, secrets oubliés dans le code,
+#      erreurs de configuration (Dockerfile, docker-compose).
+# Les résultats sont publiés dans l'onglet « Security > Code scanning » du dépôt.
+# Le pipeline échoue s'il existe une faille CRITIQUE pour laquelle un correctif existe.
+# Il tourne aussi chaque lundi : de nouvelles failles sont publiées tous les jours,
+# même quand le code ne change pas.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1" # lundi 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: securite-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Version de Trivy fixée (jamais « latest » : en mars 2026, une version piégée a été publiée)
+  TRIVY_VERSION: v0.70.0
+
+jobs:
+  images:
+    name: Scan de l'image ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # publication des résultats dans l'onglet Security
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: vote-backend
+            context: backend
+          - image: vote-web
+            context: frontend
+          - image: vote-backup
+            context: deploy/backup
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Construire l'image (sans la publier)
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: false
+          load: true
+          tags: local/${{ matrix.image }}:scan
+          cache-from: type=gha,scope=${{ matrix.image }}
+      - name: Rapport complet (SARIF)
+        # Action épinglée sur son commit (v0.36.0) et non sur une étiquette modifiable
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          scan-type: image
+          image-ref: local/${{ matrix.image }}:scan
+          format: sarif
+          output: trivy-${{ matrix.image }}.sarif
+          severity: MEDIUM,HIGH,CRITICAL
+          limit-severities-for-sarif: true
+          trivyignores: .trivyignore
+      - name: Publier dans l'onglet Security
+        if: always() && hashFiles(format('trivy-{0}.sarif', matrix.image)) != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-${{ matrix.image }}.sarif
+          category: image-${{ matrix.image }}
+      - name: Barrière — aucune faille CRITIQUE corrigeable
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          skip-setup-trivy: true
+          scan-type: image
+          image-ref: local/${{ matrix.image }}:scan
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          trivyignores: .trivyignore
+
+  depot:
+    name: Scan du dépôt (dépendances, secrets, configuration)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rapport complet (SARIF)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          format: sarif
+          output: trivy-depot.sarif
+          severity: MEDIUM,HIGH,CRITICAL
+          limit-severities-for-sarif: true
+          trivyignores: .trivyignore
+      - name: Publier dans l'onglet Security
+        if: always() && hashFiles('trivy-depot.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-depot.sarif
+          category: depot
+      - name: Barrière — aucun secret ni configuration dangereuse
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          skip-setup-trivy: true
+          scan-type: fs
+          scan-ref: .
+          scanners: secret,misconfig
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          trivyignores: .trivyignore
+      - name: Barrière — aucune dépendance avec faille CRITIQUE corrigeable
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          skip-setup-trivy: true
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          trivyignores: .trivyignore

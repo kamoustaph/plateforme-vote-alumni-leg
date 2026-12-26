@@ -1,0 +1,7 @@
+# Failles acceptées après analyse (lues par Trivy dans les pipelines « Sécurité » et « Déploiement »).
+# Une ligne par identifiant, avec la raison et une date de réexamen. Exemple :
+#
+#   # Bibliothèque présente dans l'image mais fonction vulnérable jamais appelée. À revoir le 2027-03-01.
+#   CVE-2026-00000
+#
+# Ne jamais ignorer une faille pour « faire passer le pipeline » sans l'avoir comprise.

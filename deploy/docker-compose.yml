@@ -58,6 +58,12 @@ services:
       - "80:80"
       - "443:443"
       - "443:443/udp"
+    # Caddy n'est pas root : autorise l'écoute sur 80/443 dans le seul conteneur
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
       ACME_EMAIL: ${ACME_EMAIL:-admin@example.org}
@@ -69,6 +75,10 @@ services:
   backup:
     image: ${REGISTRY:-ghcr.io/votre-organisation}/vote-backup:${TAG:-latest}
     restart: unless-stopped
+    # Même utilisateur que le propriétaire de /opt/vote/sauvegardes (renseigné par deployer.sh)
+    user: "${VOTE_UID:-1000}:${VOTE_GID:-1000}"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
     depends_on:
       db:
         condition: service_healthy

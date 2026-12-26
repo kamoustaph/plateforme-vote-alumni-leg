@@ -1,5 +1,10 @@
 # Plateforme de vote — Élection des membres du Bureau central
 
+[![CI](https://github.com/kamoustaph/plateforme-vote-alumni-leg/actions/workflows/ci.yml/badge.svg)](https://github.com/kamoustaph/plateforme-vote-alumni-leg/actions/workflows/ci.yml)
+[![Sécurité](https://github.com/kamoustaph/plateforme-vote-alumni-leg/actions/workflows/securite.yml/badge.svg)](https://github.com/kamoustaph/plateforme-vote-alumni-leg/actions/workflows/securite.yml)
+[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=kamoustaph_plateforme-vote-alumni-leg&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=kamoustaph_plateforme-vote-alumni-leg)
+[![Couverture](https://sonarcloud.io/api/project_badges/measure?project=kamoustaph_plateforme-vote-alumni-leg&metric=coverage)](https://sonarcloud.io/summary/new_code?id=kamoustaph_plateforme-vote-alumni-leg)
+
 **Réseau des Alumni du LEG (Lycée d’Enseignement Général de Diourbel) — Comité électoral, Pôle candidatures**
 
 Application Spring Boot 4 (Java 21) + Angular 22, PostgreSQL 16, conteneurisée (Docker), déployée sur un
@@ -53,6 +58,8 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml --env-file .env
 # http://localhost  — admin / EssaiLocal2026 ; codes de vote :
 docker compose logs -f backend | grep "Code de vote"
 ```
+
+## Sécurité et qualité (Trivy, SonarQube, Dependabot, Releases) — voir [docs/SECURITE-QUALITE.md](docs/SECURITE-QUALITE.md)
 
 ## Mise en production sur un VPS — voir [docs/GUIDE-VPS.md](docs/GUIDE-VPS.md)
 
