@@ -42,6 +42,24 @@ class ContactNormalizerTest {
     }
 
     @Test
+    void emailRules() {
+        for (String ok : new String[] {"a@b.sn", "a.b+vote@sous.domaine.org", "awa@exemple.co.uk"}) {
+            assertThat(ContactNormalizer.isEmail(ok)).as(ok).isTrue();
+        }
+        for (String ko : new String[] {"@b.sn", "a@b", "a@b.c", "a@.sn", "a@@b.sn", "a@b@c.sn", "a b@c.sn", "a@b.sn ", "a@b.sn."}) {
+            assertThat(ContactNormalizer.isEmail(ko)).as(ko).isFalse();
+        }
+    }
+
+    @Test
+    void emailCheckIsLinear() {
+        String piege = "a".repeat(200_000) + "@" + ".".repeat(200_000);
+        long t = System.nanoTime();
+        assertThat(ContactNormalizer.isEmail(piege)).isFalse();
+        assertThat((System.nanoTime() - t) / 1_000_000).isLessThan(500);
+    }
+
+    @Test
     void masking() {
         assertThat(ContactNormalizer.mask("awa@gmail.com")).isEqualTo("a***@gmail.com");
         assertThat(ContactNormalizer.mask("+221771234567")).startsWith("+221").endsWith("4567");

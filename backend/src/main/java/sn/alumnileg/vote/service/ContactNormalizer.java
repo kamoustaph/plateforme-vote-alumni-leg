@@ -1,7 +1,6 @@
 package sn.alumnileg.vote.service;
 
 import java.util.Locale;
-import java.util.regex.Pattern;
 
 /**
  * Normalisation des contacts de la liste électorale.
@@ -10,17 +9,27 @@ import java.util.regex.Pattern;
  */
 public final class ContactNormalizer {
 
-    private static final Pattern EMAIL = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$");
-
     private ContactNormalizer() { }
 
     public static String normalizeEmail(String raw) {
         if (raw == null || raw.isBlank()) return null;
         String e = raw.trim().toLowerCase(Locale.ROOT);
-        if (!EMAIL.matcher(e).matches() || e.length() > 190) {
+        if (!isEmail(e) || e.length() > 190) {
             throw ApiException.badRequest("INVALID_EMAIL", "Adresse e-mail invalide : " + raw.trim());
         }
         return e;
+    }
+
+    /**
+     * Adresse de la forme local@domaine.ext : un seul @, aucun espace, au moins un point dans le
+     * domaine suivi d'au moins 2 caractères. Vérifié sans expression régulière (temps linéaire).
+     */
+    static boolean isEmail(String e) {
+        int at = e.indexOf('@');
+        if (at < 1 || at != e.lastIndexOf('@') || e.chars().anyMatch(Character::isWhitespace)) return false;
+        String domain = e.substring(at + 1);
+        int dot = domain.lastIndexOf('.');
+        return dot >= 1 && domain.length() - dot - 1 >= 2;
     }
 
     public static String normalizePhone(String raw) {

@@ -160,12 +160,16 @@ public class AdminUserService implements ApplicationRunner {
         audit.log(actor, "MOT_DE_PASSE_MODIFIE", null);
     }
 
+    private static boolean isAsciiLetter(int c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    }
+
     static void validatePassword(String p) {
         if (p == null || p.length() < MIN_PASSWORD) {
             throw ApiException.badRequest("WEAK_PASSWORD", "Le mot de passe doit contenir au moins " + MIN_PASSWORD + " caractères.");
         }
         if (p.length() > 72) throw ApiException.badRequest("WEAK_PASSWORD", "Mot de passe trop long (72 caractères maximum).");
-        if (!p.matches(".*[A-Za-z].*") || !p.matches(".*[0-9].*")) {
+        if (p.chars().noneMatch(AdminUserService::isAsciiLetter) || p.chars().noneMatch(c -> c >= '0' && c <= '9')) {
             throw ApiException.badRequest("WEAK_PASSWORD", "Le mot de passe doit contenir des lettres et des chiffres.");
         }
     }

@@ -28,7 +28,23 @@ public class CandidateService {
     private final AuditService audit;
     private final JdbcTemplate jdbc;
 
-    public record Photo(byte[] bytes, String contentType, int version) { }
+    public record Photo(byte[] bytes, String contentType, int version) {
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Photo p && version == p.version && java.util.Arrays.equals(bytes, p.bytes)
+                    && java.util.Objects.equals(contentType, p.contentType);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * java.util.Objects.hash(contentType, version) + java.util.Arrays.hashCode(bytes);
+        }
+
+        @Override
+        public String toString() {
+            return "Photo[" + contentType + ", " + (bytes == null ? 0 : bytes.length) + " octets, version " + version + "]";
+        }
+    }
 
     public CandidateService(ContestRepository contests, CandidateRepository candidates, BallotRepository ballots,
                             ElectionService election, AuditService audit, JdbcTemplate jdbc) {
